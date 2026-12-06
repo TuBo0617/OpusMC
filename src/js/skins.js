@@ -75,7 +75,50 @@ const Skins = (() => {
     im.onerror = () => rej(new Error('皮肤图片读不出来'));
     im.src = src;
   });
-  // a skin's canvas: 'p:<preset id>' or 'm:<premium name>' (loaded once, then from memory)
+  // ---- 本地外观（取代原来的账号外观）：存在 localStorage，刷新、重开页面都还在 ----
+  const LOOK_KEY = 'mcjs-look';
+  const LOCAL_SKIN_KEY = 'mcjs-localskin';
+  let localLook = null;
+  function look() {
+    if (localLook) return localLook;
+    try {
+      localLook = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null');
+    } catch (e) {
+      localLook = null;
+    }
+    return localLook;
+  }
+  function setLook(v) {
+    localLook = v ? {
+      skin: v.skin || null,
+      slim: !!v.slim,
+      cape: v.cape || null,
+      hat: v.hat || null,
+      pet: v.pet || null,
+      pre: v.pre || null
+    } : null;
+    try {
+      if (localLook) localStorage.setItem(LOOK_KEY, JSON.stringify(localLook));else localStorage.removeItem(LOOK_KEY);
+    } catch (e) {}
+  }
+  // 本地皮肤图片（png 的 data URL），一张，id 固定为 f:local
+  function localSkinData() {
+    try {
+      return localStorage.getItem(LOCAL_SKIN_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+  function setLocalSkin(dataUrl) {
+    try {
+      if (dataUrl) localStorage.setItem(LOCAL_SKIN_KEY, dataUrl);else localStorage.removeItem(LOCAL_SKIN_KEY);
+    } catch (e) {
+      throw new Error('本地存储放不下这张图，换一张小一点的（64×64 的皮肤图才几 KB）');
+    }
+    canv.delete('f:local');
+    loading.delete('f:local');
+  }
+  // a skin's canvas: 'p:<preset id>', 'f:local' (本地上传的) or 'm:<premium name>'
   function load(id) {
     if (canv.has(id)) return Promise.resolve(canv.get(id));
     if (loading.has(id)) return loading.get(id);
@@ -87,6 +130,10 @@ const Skins = (() => {
         if (!s) throw new Error('没有这个皮肤');
         src = s.png;
         slim = s.slim;
+      } else if (id === 'f:local') {
+        const d = localSkinData();
+        if (!d) throw new Error('还没有选过本地皮肤图片');
+        src = d;
       } else if (id.startsWith('m:')) {
         let v = null;
         try {
@@ -130,14 +177,7 @@ const Skins = (() => {
   function lookOf(g, e) {
     if (e === g.player) {
       if (preview) return preview;
-      const s = Account.data && Account.data.skin;
-      if (!s) return null;
-      if (s.skin && s.skin.startsWith('m:') && !Account.has('skin')) return {
-        skin: null,
-        slim: false,
-        cape: s.cape
-      };
-      return s;
+      return look();
     }
     return e.look || null;
   }
@@ -185,6 +225,10 @@ const Skins = (() => {
     presets,
     load,
     normalize,
+    look,
+    setLook,
+    localSkinData,
+    setLocalSkin,
     modelOf(g, e) {
       const l = lookOf(g, e);
       if (l && l.slim) {
@@ -229,7 +273,7 @@ const Skins = (() => {
 (() => {
   // (hat, pet, pre: the decorations' names, cosmetics.js - the room service checked they are owned)
   const word = v => !v || /^[a-z]{3,16}$/.test(String(v));
-  const ok = l => l && typeof l === 'object' && (l.skin === null || /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16})$/.test(l.skin || '')) && (!l.cape || Capes.info(l.cape)) && word(l.hat) && word(l.pet) && word(l.pre);
+  const ok = l => l && typeof l === 'object' && (l.skin === null || /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16}|f:local)$/.test(l.skin || '')) && (!l.cape || Capes.info(l.cape)) && word(l.hat) && word(l.pet) && word(l.pre);
   const om = NetClient.prototype.onMessage;
   NetClient.prototype.onMessage = function (m) {
     if (m && m.t === 'look') {
@@ -271,7 +315,7 @@ class WardrobeScreen extends FormScreen {
   constructor(game, parent) {
     super(game, '皮肤和装饰', parent);
     this.titleY = 8;
-    const s = Account.data && Account.data.skin || {};
+    const s = Skins.look() || {};
     this.look = {
       skin: s.skin || null,
       slim: !!s.slim,
@@ -292,10 +336,10 @@ class WardrobeScreen extends FormScreen {
       for (const p of l) Skins.load('p:' + p.id).catch(() => {});
       if (this.game.ui.screen === this) this.layout();
     });
-    Account.loadGate();
+    // （原来的 Account.loadGate() 已经不需要：没有账号了）
   }
   get dirty() {
-    const s = Account.data && Account.data.skin || {};
+    const s = Skins.look() || {};
     return (s.skin || null) !== this.look.skin || !!s.slim !== this.look.slim || ['cape', 'hat', 'pet', 'pre'].some(k => (s[k] || null) !== (this.look[k] || null));
   }
   // a sign-in reward not owned yet: to the sign-in card (checkin.js), else a line saying how
@@ -401,25 +445,38 @@ class WardrobeScreen extends FormScreen {
           this.look.slim = !this.look.slim;
         }
       });
-      if (Account.has('skin')) {
-        this.addField('mojang', x0, yy + 36, W - 54, '正版玩家的皮肤（输入玩家名）', 16, nameOnly);
-        this.widgets.push({
-          x: x0 + W - 50,
-          y: yy + 36,
-          w: 50,
-          h: 20,
-          label: () => this.busy ? '…' : '使用',
-          enabled: !this.busy,
-          onClick: () => this.useMojang()
-        });
-      } else this.widgets.push({
+      // 本地皮肤：选一张 png（64×64，或旧的 64×32），存进本机，刷新、重开都还在
+      const hasLocal = !!Skins.localSkinData(),
+        using = this.look.skin === 'f:local';
+      this.widgets.push({
         x: x0,
-        y: yy + 26,
+        y: yy + 36,
+        w: W - 52,
+        h: 20,
+        gold: !hasLocal,
+        label: () => this.busy ? '…' : hasLocal ? '换一张本地皮肤…' : '用本地皮肤图片（png）',
+        onClick: () => this.pickLocalSkin()
+      });
+      this.widgets.push({
+        x: x0 + W - 48,
+        y: yy + 36,
+        w: 48,
+        h: 20,
+        label: '清除',
+        enabled: hasLocal,
+        onClick: () => this.clearLocalSkin()
+      });
+      if (hasLocal) this.widgets.push({
+        x: x0,
+        y: yy + 60,
         w: W,
         h: 20,
-        gold: true,
-        label: '三连解锁：用正版玩家的皮肤',
-        onClick: () => g.ui.open(new UnlockScreen(g, this))
+        color: using ? '#55FF55' : undefined,
+        label: using ? '正在用本地皮肤（点一下取消）' : '穿上这张本地皮肤',
+        onClick: () => {
+          this.look.skin = using ? null : 'f:local';
+          this.layout();
+        }
       });
     } else if (this.tab === 'cape') {
       const items = [{
@@ -525,24 +582,70 @@ class WardrobeScreen extends FormScreen {
     this.layout();
   }
   async saveLook() {
-    if (!Account.loggedIn) {
-      this.game.ui.open(new LoginScreen(this.game, () => this.game.ui.open(this)));
-      return;
-    }
     this.busy = true;
     this.layout();
     try {
-      await Account.update({
-        skin: {
-          ...this.look
-        }
-      });
-      this.say('已保存');
+      Skins.setLook(this.look);
+      this.say('已保存到本机');
       if (this.game.net) this.game.net.sendLook();
     } catch (e) {
       this.say(e.message, true);
     }
     this.busy = false;
+    this.layout();
+  }
+  // 选一张本地皮肤图：读成 data URL 存起来，再切成 64×64
+  pickLocalSkin() {
+    const ui = this.game.ui;
+    ui.hideInput();
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/*';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      if (f.size > 1024 * 1024) {
+        this.say('图片太大了（不要超过 1 MB）', true);
+        this.layout();
+        return;
+      }
+      const fr = new FileReader();
+      fr.onload = () => {
+        this.loadLocalSkin(String(fr.result));
+      };
+      fr.onerror = () => {
+        this.say('这张图读不出来', true);
+        this.layout();
+      };
+      fr.readAsDataURL(f);
+    };
+    inp.click();
+  }
+  async loadLocalSkin(dataUrl) {
+    this.busy = true;
+    this.layout();
+    try {
+      const img = await new Promise((res, rej) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.onerror = () => rej(new Error('这不是一张能读的图片'));
+        i.src = dataUrl;
+      });
+      if (img.width < 32 || img.height < 16) throw new Error('皮肤图至少要 32×16（推荐 64×64）');
+      Skins.setLocalSkin(dataUrl);
+      this.look.skin = 'f:local';
+      await Skins.load('f:local');
+      this.say('已换成你的本地皮肤（记得点保存）');
+    } catch (e) {
+      this.say(e.message, true);
+    }
+    this.busy = false;
+    this.layout();
+  }
+  clearLocalSkin() {
+    Skins.setLocalSkin('');
+    if (this.look.skin === 'f:local') this.look.skin = null;
+    this.say('本地皮肤已删除');
     this.layout();
   }
   back() {
@@ -630,7 +733,7 @@ class WardrobeScreen extends FormScreen {
       c.drawImage(cv, P.x, P.y, P.w, P.h);
     }
     // (on the prefix page: the name as others will see it)
-    if (this.tab === 'pre' && typeof Cosmetics !== 'undefined') Font.center(c, fitText(Cosmetics.preChar(this.look.pre) + (Account.loggedIn && Account.name || '玩家'), P.w - 4), P.x + P.w / 2, P.y + 4, '#FFFFFF');
+    if (this.tab === 'pre' && typeof Cosmetics !== 'undefined') Font.center(c, fitText(Cosmetics.preChar(this.look.pre) + (this.game.settings.netName || '玩家'), P.w - 4), P.x + P.w / 2, P.y + 4, '#FFFFFF');
     Font.center(c, '拖动可以转动', P.x + P.w / 2, P.y + P.h + 4, '#808080');
     this.drawFields(ui);
     if (false) Font.center(c, fitText('登录后才能保存（换设备、联机时别人也能看到）', ui.w - 8), ui.w / 2, ui.h - 42, '#FFD24A');

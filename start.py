@@ -282,6 +282,10 @@ def ensure_pkg(args):
 # ---------------------------------------------------------------- 服务器
 
 
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import p2p_signal  # noqa: E402  （联机信令：tools/p2p_signal.py，纯标准库）
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         kwargs["directory"] = SERVE_DIR
@@ -292,6 +296,26 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         super().end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/p2p/has":
+            code = ""
+            if "?" in self.path:
+                from urllib.parse import parse_qs
+                code = (parse_qs(self.path.split("?", 1)[1]).get("code") or [""])[0]
+            body = b'{"has": %s}' % (b"true" if p2p_signal.room_has(code) else b"false")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/p2p" and self.headers.get("Upgrade", "").lower() == "websocket":
+            p2p_signal.serve(self)   # 接管连接，直到对端断开才返回
+            return
+        super().do_GET()
 
     def log_message(self, *args):
         pass
@@ -335,7 +359,8 @@ def main():
     parser = argparse.ArgumentParser(description="启动 OpusMC 本地服务器")
     parser.add_argument("port_pos", nargs="?", type=int, default=None, help="端口号")
     parser.add_argument("--port", type=int, default=None, help="端口号，默认 %d" % DEFAULT_PORT)
-    parser.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
+    parser.add_argument("--host", default="0.0.0.0",
+                        help="监听地址，默认 0.0.0.0（同一局域网的设备也能打开、进房间）；只想本机用就传 127.0.0.1")
     parser.add_argument("--proxy", default=DEFAULT_PROXY, help="下载用代理，默认 %s，传空串则不用" % DEFAULT_PROXY)
     parser.add_argument("--no-browser", action="store_true", help="不打开浏览器")
     parser.add_argument("--keep-brand", action="store_true", help="保留下载包里的原始品牌字样")
@@ -343,6 +368,7 @@ def main():
     args = parser.parse_args()
 
     SERVE_DIR = ensure_pkg(args)
+    prefer_local_payload()  # 本机服务一律用同源的包体（打包脚本写的是 CDN 地址，别绕外网）
 
     if not os.path.isfile(os.path.join(SERVE_DIR, "index.html")):
         raise SystemExit("缺少 index.html：%s" % SERVE_DIR)
@@ -371,6 +397,7 @@ def main():
     payload_path = os.path.join(SERVE_DIR, "payload.bin")
     if os.path.isfile(payload_path):
         log("  首次加载约 %.0f MB（音效按需从资源镜像下载）" % (os.path.getsize(payload_path) / 1048576))
+    log("  联机: 房间里开（暂停菜单 → 开房间），朋友用同一地址打开页面、输邀请码进来")
     log("  Ctrl+C 停止")
     log("=" * 50)
 

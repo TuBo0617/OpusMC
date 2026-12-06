@@ -970,7 +970,7 @@ const Capes = (() => {
     let id = null;
     if (e === g.player) {
       const pv = typeof Skins !== 'undefined' && Skins.preview(),
-        s = pv || Account.data && Account.data.skin;
+        s = pv || (typeof Skins !== 'undefined' && Skins.look ? Skins.look() : null);
       id = s && s.cape;
       if (id && !unlocked(id)) id = null;
     } else if (e.look) id = e.look.cape;
@@ -978,11 +978,8 @@ const Capes = (() => {
   }
   const info = id => LIST.find(c => c.id === norm(id));
   // (the event's capes: owned by the account - a super administrator owns them all, the room service says so)
-  const evOwned = id => !!(Account.loggedIn && (typeof Cosmetics !== 'undefined' ? Cosmetics.owned() : Account.data && Account.data.owned || []).includes('cape:' + id));
-  const unlocked = id => {
-    const c = info(id);
-    return !!c && (c.ev ? evOwned(c.id) : c.admin ? !!(Account.data && Account.data.super) : Account.has(c.anim ? 'anim' : 'static'));
-  };
+  // 离线包：没有账号，披风（含活动限定款）全部直接可用
+  const unlocked = id => !!info(id);
   // the display setting (选项 → 皮肤与装饰, cosmetics.js): whose capes are drawn. The wardrobe's and the inventory's
   // previews always show this player's
   const shown = (g, e, opts) => typeof Cosmetics === 'undefined' || Cosmetics.shown(g, e, opts);

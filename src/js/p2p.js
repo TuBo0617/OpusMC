@@ -16,10 +16,22 @@
 const P2P_MAX = 4;
 // 联机信令单独一个地址：NET_CONFIG.p2p（自建服务器），没配就用房间服务的地址
 const p2pBase = () => {
-  const q = new URLSearchParams(location.search).get('rooms');
-  const own = q || (window.NET_CONFIG && (NET_CONFIG.p2p || NET_CONFIG.roomsP2P)) || '';
+  const sp = new URLSearchParams(location.search),
+    q = sp.get('p2p');
+  // ?p2p=wss://... 会记下来：线上页面（GitHub Pages 之类）没法自己跑信令，配一次以后就都用它
+  if (q) {
+    try {
+      localStorage.setItem('mcjs-p2p', q);
+    } catch (e) {}
+    return String(q).replace(/\/+$/, '');
+  }
+  let saved = '';
+  try {
+    saved = localStorage.getItem('mcjs-p2p') || '';
+  } catch (e) {}
+  const own = sp.get('rooms') || (window.NET_CONFIG && (NET_CONFIG.p2p || NET_CONFIG.roomsP2P)) || saved || '';
   if (own) return String(own).replace(/\/+$/, '');
-  // 在 localhost 上测试时 RoomService.base() 返回空：照样回退到本机
+  // 同源：页面从哪儿打开就用哪儿（start.py 起的服务在同一端口上带 WebSocket 信令）
   const b = RoomService.base();
   return b || (location.protocol === 'https:' ? 'https://' : 'http://') + location.hostname;
 };
@@ -1633,10 +1645,6 @@ class LocalRoomScreen extends FormScreen {
       this.say('邀请码要 6–12 位英文字母或数字', true);
       return;
     }
-    if (!RoomService.base()) {
-      this.say('还没有配置游戏服务器', true);
-      return;
-    }
     this.busy = true;
     this.say('正在开房间…');
     this.layout();
@@ -1825,5 +1833,122 @@ async function joinLocalRoom(g, code, parent) {
     await G.join();
   } catch (e) {
     g.ui.open(new ConfirmScreen(g, '没能进入本地房间', e.message, '返回', () => g.ui.open(parent || new TitleScreen(g))));
+  }
+}
+
+// ================================== 联机大厅 ==================================
+// 没有账号服务之后，「多人游戏」就是这一页：用自己的名字，输邀请码进朋友的房间；
+// 想开房间就先进入一个世界，在暂停菜单里点「开房间」（世界在房主的设备上跑，必须先进世界）。
+class LocalLobbyScreen extends FormScreen {
+  constructor(game, parent) {
+    super(game, '联机', parent);
+    this.titleY = 8;
+    this.code = '';
+    this.busy = false;
+    this.note = '';
+  }
+  name() {
+    return nameOnly(this.game.settings.netName || '') || 'Steve' + Math.floor(Math.random() * 900 + 100);
+  }
+  layout() {
+    const u = this.game.ui,
+      cx = u.w / 2,
+      g = this.game;
+    this.fields = {};
+    this.addField('name', cx - 150, 44, 300, '你的名字（朋友会看到它）', 16, nameOnly);
+    this.addField('code', cx - 150, 92, 200, '邀请码（6–12 位英文字母或数字）', 12, v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12));
+    this.widgets = [{
+      x: cx + 54,
+      y: 92,
+      w: 96,
+      h: 20,
+      gold: true,
+      label: () => this.busy ? '正在连接…' : '加入房间',
+      enabled: !this.busy,
+      onClick: () => this.join()
+    }, {
+      x: cx - 150,
+      y: 124,
+      w: 148,
+      h: 20,
+      label: '开房间',
+      tip: ['开房间要用你自己的世界：先进入一个世界，再从暂停菜单点「开房间」'],
+      onClick: () => this.host()
+    }, {
+      x: cx + 2,
+      y: 124,
+      w: 148,
+      h: 20,
+      label: '把信令地址换成我的…',
+      tip: ['页面和数据都在本机时，信令就在本机跑；要跨网络联机得有一台能跑 WebSocket 的机器'],
+      onClick: () => this.askSignal()
+    }, {
+      x: cx - 150,
+      y: 152,
+      w: 300,
+      h: 20,
+      label: '返回',
+      onClick: () => {
+        g.ui.hideInput();
+        this.back();
+      }
+    }];
+    this.focus('code');
+  }
+  join() {
+    const g = this.game,
+      code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
+    if (code.length < 6) {
+      this.say('邀请码要 6–12 位英文字母或数字', true);
+      this.focus('code');
+      return;
+    }
+    g.settings.netName = this.name();
+    g.saveSettings();
+    joinLocalRoom(g, code, this);
+  }
+  host() {
+    this.say('开房间要用你的世界：先玩单人游戏，进入世界后按 Esc，点「开房间」');
+  }
+  askSignal() {
+    const g = this.game,
+      cur = p2pBase();
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = cur;
+    const done = () => {
+      const v = String(inp.value || '').trim();
+      if (v) {
+        try {
+          localStorage.setItem('mcjs-p2p', v);
+        } catch (e) {}
+        this.say('信令地址已改成 ' + v + '（下次进房生效）');
+      } else {
+        try {
+          localStorage.removeItem('mcjs-p2p');
+        } catch (e) {}
+        this.say('已恢复默认：用页面自己的地址');
+      }
+      g.ui.hideInput();
+      this.layout();
+    };
+    inp.style.cssText = 'position:fixed;left:-9999px;top:0';
+    inp.onchange = done;
+    inp.onblur = done;
+    document.body.appendChild(inp);
+    inp.focus();
+    inp.select();
+    this.say('在输入框里填信令地址（ws://IP:端口 或 wss://域名），回车确认');
+  }
+  drawExtra(ui) {
+    const c = ui.ctx,
+      cx = ui.w / 2;
+    const nt = this.note;
+    this.note = '';
+    this.drawFields(ui);
+    this.note = nt;
+    Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 186, '#A0A0A0');
+    Font.center(c, fitText('当前信令：' + p2pBase(), ui.w - 8), cx, 200, '#808080');
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 218, this.noteColor);
   }
 }

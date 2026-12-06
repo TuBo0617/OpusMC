@@ -99,7 +99,7 @@ const Cosmetics = (() => {
   // refuses a look with anything else in it); another player: what the room said (skins.js keeps e.look)
   function lookOf(g, e) {
     if (g && e === g.player) {
-      const s = typeof Skins !== 'undefined' && Skins.preview() || typeof Account !== 'undefined' && Account.data && Account.data.skin || null;
+      const s = typeof Skins !== 'undefined' && (Skins.preview() || Skins.look && Skins.look()) || null;
       if (!s) return null;
       const own = owned(),
         ok = k => s[k] && own.includes(k + ':' + s[k]) ? s[k] : null;

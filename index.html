@@ -2,187 +2,89 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script>
-/* 进度接管：在取 payload.bin 之前就先给用户真实反馈，避免长时间 0% */
-(function () {
-  var t0 = performance.now();
-  window.__TM_PROGRESS = function (pct, text) {
-    var bar = document.querySelector('#fill'), p = document.getElementById('pct'), ph = document.getElementById('phase');
-    if (bar) bar.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + '%';
-    if (p) p.textContent = Math.round(pct) + '%';
-    if (ph && text) ph.textContent = text;
-    var m = document.getElementById('meter'); if (m) m.setAttribute('aria-valuenow', String(Math.round(pct)));
-  };
-  window.__TM_PROGRESS(2, '正在连接');
-  var iv = setInterval(function () {
-    try {
-      var el = document.getElementById('phase');
-      if (!el) return;
-      var sec = Math.round((performance.now() - t0) / 1000);
-      var cur = document.getElementById('fill');
-      var w = cur ? (parseFloat(cur.style.width) || 0) : 0;
-      if (w < 3) window.__TM_PROGRESS(Math.min(2 + sec * 1.2, 60), '正在连接（' + sec + ' 秒）');
-    } catch (e) {}
-  }, 1000);
-  window.addEventListener('error', function (e) {
-    try {
-      var d = document.getElementById('err');
-      if (d) { d.style.display = 'block'; d.textContent = '页面脚本出错：' + (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || 0); }
-    } catch (x) {}
-  }, true);
-})();
-</script>
-
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#0e0e0e">
 <title>OpusMC</title>
 <!-- B站 Toy JS SDK：加载后全局 window.toy（游戏内 js/toy.js 会优先用它） -->
 <script src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
 <style>
+  /* 加载画面按 Java 版 1.17+ 的观感：纯色深底、居中的细进度条、白色像素字，左下角版本号 */
   :root{
-    --bg:#0b1220; --fg:#e6edf3; --dim:#8fa6bb; --line:#1b2b40;
-    --accent:#4dd0e1; --accent2:#3aa6e0; --gold:#ffd24a;
+    --bg:#0e0e0e; --fg:#ffffff; --dim:#9a9a9a; --track:rgba(255,255,255,.16); --fill:#f2f2f2;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
   body{
     background:var(--bg); color:var(--fg); overflow:hidden;
-    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-family:ui-monospace,SFMono-Regular,"Cascadia Mono",Menlo,Consolas,"Microsoft YaHei",monospace;
     -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none;
   }
+  /* 一点点径向渐变，避免纯色显得太平（Java 版加载时也是这样一块暗底） */
   #bg{position:fixed;inset:0;background:
-    radial-gradient(120% 90% at 50% -15%, #16324d 0%, #0b1220 58%, #05080e 100%)}
-  #bg::before{content:"";position:absolute;inset:0;opacity:.55;
-    background-image:
-      linear-gradient(rgba(77,208,225,.055) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(77,208,225,.055) 1px, transparent 1px);
-    background-size:34px 34px;
-    -webkit-mask-image:radial-gradient(75% 65% at 50% 45%, #000 25%, transparent 100%);
-    mask-image:radial-gradient(75% 65% at 50% 45%, #000 25%, transparent 100%)}
-  #bg::after{content:"";position:absolute;inset:auto 0 0 0;height:38vh;
-    background:linear-gradient(180deg, transparent, rgba(0,0,0,.45))}
+    radial-gradient(120% 90% at 50% 42%, #191919 0%, #101010 55%, #080808 100%)}
   #app{
-    position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;gap:16px;padding:28px 22px calc(28px + env(safe-area-inset-bottom));
-    text-align:center;z-index:1
+    position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    z-index:1;padding:24px
   }
-  .logo{
-    font:800 clamp(38px,12.5vw,68px)/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    letter-spacing:.06em;
-    background:linear-gradient(180deg,#ffffff 8%,#b9eef8 52%,#3fa8cf 100%);
-    -webkit-background-clip:text;background-clip:text;color:transparent;
-    filter:drop-shadow(0 8px 22px rgba(77,208,225,.28));
-    animation:rise .7s cubic-bezier(.2,.7,.3,1) both;
+  #panel{width:min(340px,76vw);display:flex;flex-direction:column;align-items:stretch;gap:10px}
+  /* 进度条：Java 版是没圆角的细条，白底压在半透明的槽上 */
+  #track{
+    height:3px;background:var(--track);overflow:hidden;
+    box-shadow:0 1px 0 rgba(0,0,0,.6)
   }
-  .tagline{
-    margin-top:10px;font-size:12.5px;letter-spacing:.34em;text-indent:.34em;
-    color:var(--dim);text-transform:uppercase;
-    animation:rise .7s .06s cubic-bezier(.2,.7,.3,1) both;
+  #track>i{
+    display:block;height:100%;width:0;background:var(--fill);
+    transition:width .18s linear
   }
-  .meter{
-    position:relative;margin-top:14px;width:min(380px,80vw);height:8px;border-radius:99px;
-    background:#101d2e;overflow:hidden;
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 10px 26px rgba(0,0,0,.35)
-  }
-  .meter>i{
-    display:block;height:100%;width:0;border-radius:99px;
-    background:linear-gradient(90deg,#2f8fd0,#4dd0e1 62%,#a8f0f8);
-    box-shadow:0 0 14px rgba(77,208,225,.55);
-    transition:width .25s ease
-  }
-  .meter.busy>i{
-    background-image:linear-gradient(100deg,#2f8fd0 0%,#4dd0e1 40%,#d8fbff 50%,#4dd0e1 60%,#2f8fd0 100%);
-    background-size:220% 100%;
-    animation:flow .9s linear infinite
-  }
-  .meta{
-    width:min(380px,80vw);display:flex;align-items:baseline;justify-content:space-between;
-    gap:12px;font-size:12.5px;color:var(--dim);letter-spacing:.02em
-  }
-  .meta b{font-weight:600;color:#cfe9f2;font-variant-numeric:tabular-nums}
-  #pct{font-variant-numeric:tabular-nums;color:#9fe3ee}
-  .tip{
-    margin:6px 0 0;min-height:2.6em;max-width:min(420px,86vw);
-    font-size:12.5px;line-height:1.6;color:#7d93a8;
-    transition:opacity .35s ease;opacity:1
-  }
-  .tip.fade{opacity:0}
-  #slow{
-    font-size:12px;color:#c9a55e;background:rgba(255,210,74,.07);
-    border:1px solid rgba(255,210,74,.18);border-radius:99px;padding:5px 12px
-  }
-  .err{display:none;max-width:min(440px,88vw);padding:18px 20px;border-radius:14px;
-    background:rgba(60,20,24,.5);border:1px solid rgba(255,120,120,.28);backdrop-filter:blur(6px)}
-  .err h2{margin:0 0 8px;font-size:16px;color:#ff9e9e;font-weight:600}
-  .err p{margin:0;font-size:13px;line-height:1.7;color:#e7c9c9;word-break:break-word}
+  #row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+    font-size:12.5px;letter-spacing:.06em;color:#d8d8d8;text-shadow:1px 1px 0 #000}
+  #phase{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pct{color:var(--dim);font-variant-numeric:tabular-nums}
+  #detail{font-size:11.5px;letter-spacing:.04em;color:#7d7d7d;min-height:1.2em;text-shadow:1px 1px 0 #000}
+  .err{display:none;margin-top:14px;padding:14px 16px;background:rgba(60,20,24,.45);
+    border:1px solid rgba(255,120,120,.3)}
+  .err h2{margin:0 0 8px;font-size:14px;color:#ff9e9e;font-weight:600;letter-spacing:.04em}
+  .err p{margin:0;font-size:12.5px;line-height:1.7;color:#e7c9c9;word-break:break-word}
   .err button{
-    margin-top:14px;padding:9px 26px;border-radius:99px;border:1px solid rgba(77,208,225,.5);
-    background:rgba(77,208,225,.12);color:#bff4fb;font-size:13.5px;letter-spacing:.06em;
-    font-family:inherit;cursor:pointer
+    margin-top:12px;padding:7px 22px;border:1px solid #6a6a6a;background:#2a2a2a;color:#eee;
+    font-size:12.5px;font-family:inherit;letter-spacing:.06em;cursor:pointer
   }
   .err button:active{transform:translateY(1px)}
-  .foot{
-    position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));
-    text-align:center;font-size:11px;color:#5d7186;letter-spacing:.04em;z-index:1
-  }
+  #ver{position:fixed;left:8px;bottom:6px;font-size:10.5px;color:#5c5c5c;letter-spacing:.04em;z-index:1}
   noscript{display:block;padding:24px;text-align:center;color:#ffb4b4}
-  /* ---- 横屏：整个加载页在页面打开时就是横向的 ---- */
-  #rotate{display:none;position:fixed;inset:0;z-index:50;background:var(--bg);color:var(--fg);
+  /* 竖屏：整个画面让位给一句提示（游戏是横屏的） */
+  #rotate{display:none;position:fixed;inset:0;z-index:50;background:var(--bg);color:#ddd;
     flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
-  #rotate .phone{width:56px;height:96px;border:3px solid var(--accent);border-radius:12px;
+  #rotate .phone{width:34px;height:58px;border:2px solid #8a8a8a;border-radius:6px;
     animation:tilt 1.6s ease-in-out infinite}
-  #rotate p{margin:0;font-size:14px;color:var(--dim);letter-spacing:.04em}
+  #rotate p{margin:0;font-size:13px;color:var(--dim);letter-spacing:.06em}
   @keyframes tilt{0%,40%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
   @media (orientation:portrait),(max-aspect-ratio:4/3){
     #rotate{display:flex}
-    #app,#foot,#bg{display:none !important}
+    #app,#ver,#bg{display:none !important}
   }
-  /* 横向布局：左标题 / 右进度，安全区一起让开 */
-  @media (orientation:landscape) and (min-aspect-ratio:4/3){
-    #app{flex-direction:row;justify-content:center;align-items:center;gap:clamp(22px,5vw,64px);
-      padding:calc(14px + env(safe-area-inset-top)) calc(44px + env(safe-area-inset-right))
-              calc(14px + env(safe-area-inset-bottom)) calc(44px + env(safe-area-inset-left));text-align:left}
-    #panel{display:flex;flex-direction:column;align-items:flex-start;gap:10px;
-      width:min(52vw,460px)}
-    #panel .meter,#panel .meta{width:100%}
-    .logo{font-size:clamp(34px,7.4vw,72px)}
-    .tagline{margin-top:6px;font-size:11.5px}
-    .tip{max-width:none;min-height:0;margin-top:2px;text-align:left}
-    .err{max-width:none}
-    .foot{text-align:right;right:calc(16px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom))}
-    /* Toy 视频容器左上角有胶囊按钮：标题往下让开一点 */
-    #brand{padding-top:8px}
-  }
-  @keyframes flow{from{background-position:120% 0}to{background-position:-120% 0}}
-  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){
-    .logo,.tagline{animation:none}
-    .meter.busy>i{animation:none}
-    .meter>i{transition:none}
+    #track>i{transition:none}
+    #rotate .phone{animation:none}
   }
 </style>
 </head>
 <body>
 <div id="bg"></div>
 <main id="app">
-  <div id="brand">
-    <div class="logo">OpusMC</div>
-    <div class="tagline">网页里的 Minecraft</div>
-  </div>
   <div id="panel">
-  <div class="meter" id="meter" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
-  <div class="meta"><b id="phase">正在准备</b><span id="pct">0%</span></div>
-  <p class="tip" id="tip">小提示：第一次加载要解压约 50 MB 的页面，稍等一会儿是正常的。</p>
-  <div id="slow" hidden>网络有点慢，仍在继续加载…</div>
-  <div class="err" id="err" role="alert">
-    <h2>加载失败</h2>
-    <p id="errMsg"></p>
-    <button id="retry" type="button">重试</button>
-  </div>
+    <div id="row"><span id="phase">正在加载</span><span id="pct">0%</span></div>
+    <div id="track" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
+    <div id="detail"></div>
+    <div class="err" id="err" role="alert">
+      <h2>加载失败</h2>
+      <p id="errMsg"></p>
+      <button id="retry" type="button">重试</button>
+    </div>
   </div>
 </main>
+<div id="ver">OpusMC · 网页版</div>
 <div id="rotate"><div class="phone"></div><p>请把手机横过来：OpusMC 是横屏游戏</p></div>
-<div class="foot">非官方 Minecraft 粉丝作品</div>
 <noscript>需要启用 JavaScript 才能加载 OpusMC。</noscript>
 <!-- 构建生成：包体在 CDN 上的地址（不存在时自动退回同源 payload.bin） -->
 <script src="payload.src.js"></script>
@@ -190,51 +92,28 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var fill = $('fill'), meter = $('meter'), phase = $('phase'), pct = $('pct');
-  var tip = $('tip'), slow = $('slow'), err = $('err'), errMsg = $('errMsg');
-  var app = $('app');
-
-  var TIPS = [
-    '小提示：第一次加载要解压约 50 MB 的页面，稍等一会儿是正常的。',
-    '小提示：卡住不动的话，刷新一次往往就好了。',
-    '小提示：手机横过来就好，游戏是横屏的。',
-    '小提示：声音和画质都可以在游戏内的设置里调。',
-    '小提示：世界会自动保存在这台设备上。'
-  ];
-  var tipIndex = 0;
-  setInterval(function () {
-    if (err.style.display === 'block') return;
-    tip.classList.add('fade');
-    setTimeout(function () {
-      tipIndex = (tipIndex + 1) % TIPS.length;
-      tip.textContent = TIPS[tipIndex];
-      tip.classList.remove('fade');
-    }, 360);
-  }, 3600);
-
-  var slowTimer = setTimeout(function () {
-    slow.hidden = false;
-  }, 12000);
+  var fill = $('fill'), track = $('track'), phase = $('phase'), pct = $('pct');
+  var detail = $('detail'), err = $('err'), errMsg = $('errMsg'), app = $('app');
 
   function setPct(p) {
-    if (window.__TM_PROGRESS) { try { window.__TM_PROGRESS(p, null); } catch (e) {} }
     p = Math.max(0, Math.min(100, p));
-    fill.style.width = p + '%';
+    fill.style.width = p.toFixed(1) + '%';
     pct.textContent = Math.round(p) + '%';
-    meter.setAttribute('aria-valuenow', String(Math.round(p)));
+    track.setAttribute('aria-valuenow', String(Math.round(p)));
   }
-  function setPhase(t) { phase.textContent = t; if (window.__TM_PROGRESS) { try { window.__TM_PROGRESS(parseFloat(fill.style.width) || 0, t); } catch (e) {} } }
+  function setPhase(t, d) {
+    phase.textContent = t;
+    if (d !== undefined) detail.textContent = d;
+  }
   function kb(n) {
     if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
     if (n >= 1024) return Math.round(n / 1024) + ' KB';
     return n + ' B';
   }
   function fail(message) {
-    clearTimeout(slowTimer);
-    meter.style.display = 'none';
-    phase.parentNode.style.display = 'none';
-    tip.style.display = 'none';
-    slow.hidden = true;
+    document.getElementById('panel').querySelector('#track').style.display = 'none';
+    phase.style.display = 'none';
+    detail.style.display = 'none';
     errMsg.textContent = message || '未知错误';
     err.style.display = 'block';
   }
@@ -248,18 +127,49 @@
     return out;
   }
 
-  // 包体地址：构建时生成的 payload.src.js 会给出 CDN（jsDelivr）上的带哈希地址，
-  // 取不到就退回同源的 payload.bin。GitHub Pages 在国内常常只有几十 KB/s，
-  // 而 jsDelivr 上的同一个文件能到几 MB/s，所以优先走它。
+  // 进 Toy 容器时请求横屏 + 沉浸（和游戏里 mobile.js 做的一样），失败不影响加载
+  try {
+    if (window.toy && toy.setContainerMode) {
+      toy.setContainerMode({ orientation: 'landscape', immersive: true }).catch(function () {});
+    }
+  } catch (e) {}
+
+  // ---- 包体地址：构建时生成的 payload.src.js 给出 CDN 上的带哈希地址，取不到就同源 ----
   var SOURCES = (function () {
     var s = window.PAYLOAD_SRC;
     if (s && s.urls && s.urls.length) return s.urls.slice();
     return ['payload.bin'];
   })();
+  var VERSION = (window.PAYLOAD_SRC && window.PAYLOAD_SRC.ver) || 'local';
 
-  // 下载策略：先探 1 字节，拿到总长度；支持 Range 就并行分段拉
-  // （单连接在国内常被限速到几十 KB/s，8 段并行实测能到 6 倍），不支持就单流。
-  // 任何一段超过 STALL 毫秒没有新字节就判定这个源失效，换下一个地址。
+  // ---- 本地缓存：下载过一次就存在 Cache Storage 里，刷新/重开直接用本地的 ----
+  var CACHE = 'opusmc-payload';
+  function cacheKey() { return location.origin + '/__opusmc_payload/' + VERSION; }
+  function cachedPayload() {
+    if (!self.caches) return Promise.resolve(null);
+    return caches.open(CACHE).then(function (c) {
+      return c.match(cacheKey());
+    }).then(function (hit) {
+      return hit ? hit.arrayBuffer().then(function (ab) { return new Uint8Array(ab); }) : null;
+    }).catch(function () { return null; });
+  }
+  function storePayload(buf) {
+    if (!self.caches) return Promise.resolve();
+    return caches.open(CACHE).then(function (c) {
+      return c.keys().then(function (keys) {
+        // 旧版本的副本先清掉，免得越攒越多
+        return Promise.all(keys.map(function (k) {
+          return k.url === cacheKey() ? null : c.delete(k);
+        }));
+      }).then(function () {
+        return c.put(cacheKey(), new Response(buf, {
+          headers: { 'Content-Type': 'application/octet-stream' }
+        }));
+      });
+    }).catch(function () {});
+  }
+
+  // ---- 下载：先探 1 字节，支持 Range 就 8 段并行（单连接常被限速，并行实测快数倍） ----
   var STALL = window.PAYLOAD_STALL_MS || 12000;
   var PARTS = window.PAYLOAD_PARTS || 8;
   var CHUNK_MIN = 1048576;
@@ -268,7 +178,6 @@
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = null;
     return {
-      ctl: ctl,
       arm: function (ms) {
         if (!ctl) return;
         clearTimeout(timer);
@@ -284,7 +193,6 @@
     };
   }
 
-  // 拉一个字节区间，直接写进 out（从 start 开始）
   function getChunk(url, start, end, out, onBytes) {
     var w = abortPair();
     w.arm(STALL * 1.5);
@@ -305,7 +213,6 @@
     }).then(function () { w.stop(); }, function (e) { w.stop(); throw e; });
   }
 
-  // 单流下载（源不支持 Range 时用）
   function downloadStream(url, onProgress) {
     var w = abortPair();
     w.arm(STALL * 1.5);
@@ -330,7 +237,7 @@
         });
       }
       return pump();
-    }).then(function (buf) { w.stop(); return buf; }, function (e) { w.stop(); throw e; });
+    }).then(function (b) { w.stop(); return b; }, function (e) { w.stop(); throw e; });
   }
 
   function downloadChunks(url, total, onProgress) {
@@ -338,21 +245,22 @@
     var out = new Uint8Array(total);
     var size = Math.ceil(total / n);
     var got = 0, per = [], tries = [];
-    for (var i = 0; i < n; i++) { per.push(0); tries.push(0); }
-    function counter(i) {
-      return function (k) { per[i] += k; got += k; onProgress(got, total); };
+    var i;
+    for (i = 0; i < n; i++) { per.push(0); tries.push(0); }
+    function counter(idx) {
+      return function (k) { per[idx] += k; got += k; onProgress(got, total); };
     }
-    function start(i) {
-      var s = i * size, e = Math.min(total - 1, s + size - 1);
-      return getChunk(url, s, e, out, counter(i)).catch(function (err) {
-        if (tries[i]++) throw err;
-        got -= per[i];          // 重试要把这一段已计入的字节减回去
-        per[i] = 0;
-        return start(i);
+    function start(idx) {
+      var s = idx * size, e = Math.min(total - 1, s + size - 1);
+      return getChunk(url, s, e, out, counter(idx)).catch(function (er) {
+        if (tries[idx]++) throw er;
+        got -= per[idx];
+        per[idx] = 0;
+        return start(idx);
       });
     }
     var jobs = [];
-    for (var j = 0; j < n; j++) jobs.push(start(j));
+    for (i = 0; i < n; i++) jobs.push(start(i));
     return Promise.all(jobs).then(function () {
       if (got !== total) throw new Error('下载不完整（' + got + '/' + total + '）');
       return out;
@@ -374,44 +282,45 @@
     });
   }
 
-  // 进 Toy 容器时直接请求横屏 + 沉浸（和游戏里 mobile.js 做的一样），失败不影响加载
-  try {
-    if (window.toy && toy.setContainerMode) {
-      toy.setContainerMode({ orientation: 'landscape', immersive: true }).catch(function () {});
-    }
-  } catch (e) {}
-
   (async function main() {
     if (typeof DecompressionStream === 'undefined') {
       fail('当前浏览器版本过旧，不支持页面解压。请更新浏览器后重试。');
       return;
     }
     try {
-      var buf = null, lastErr = null;
-      for (var si = 0; si < SOURCES.length; si++) {
-        setPhase(si === 0 ? '正在下载资源' : '换一个下载源…');
-        try {
-          buf = await fetchPayload(SOURCES[si], function (got, total) {
-            var p = total ? (got / total) * 68 : Math.min(58, 10 + Math.log(1 + got / 1048576) * 11);
-            setPct(p);
-            setPhase('正在下载资源 · ' + kb(got) + (total ? ' / ' + kb(total) : ''));
-          });
-          if (buf && buf.length > 2) { lastErr = null; break; }
-          lastErr = new Error('下载内容为空');
-          buf = null;
-        } catch (e) {
-          lastErr = e;
-          buf = null;
+      setPhase('正在读取资源', '');
+      setPct(4);
+      var buf = await cachedPayload();
+      if (buf && buf.length > 2) {
+        setPct(62);
+        setPhase('正在读取本地资源', kb(buf.length) + ' · 已存在本机，不用重新下载');
+      } else {
+        buf = null;
+        var lastErr = null;
+        for (var si = 0; si < SOURCES.length; si++) {
+          setPhase(si === 0 ? '正在下载资源' : '换一个下载源', '');
+          try {
+            buf = await fetchPayload(SOURCES[si], function (got, total) {
+              var p = total ? 4 + (got / total) * 58 : Math.min(58, 8 + Math.log(1 + got / 1048576) * 11);
+              setPct(p);
+              setPhase('正在下载资源', kb(got) + (total ? ' / ' + kb(total) : ''));
+            });
+            if (buf && buf.length > 2) { lastErr = null; break; }
+            lastErr = new Error('下载内容为空');
+            buf = null;
+          } catch (e) {
+            lastErr = e;
+            buf = null;
+          }
         }
+        if (!buf) throw new Error('资源下载失败（' + (lastErr && lastErr.message ? lastErr.message : '未知错误') + '）');
+        setPct(62);
+        storePayload(buf);   // 存一份到本机，下次直接用（不等待）
       }
-      if (!buf) throw new Error('资源下载失败（' + (lastErr && lastErr.message ? lastErr.message : '未知错误') + '）');
 
-      setPct(68);
-
+      setPhase('正在解压资源', '');
+      setPct(64);
       if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
-        setPhase('正在解压资源…');
-        setPct(70);
-        meter.classList.add('busy');
         var packed = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
         var ds = packed.getReader(), out = [], made = 0, lastShown = 0;
         while (true) {
@@ -421,25 +330,24 @@
           made += chunk.value.length;
           if (made - lastShown > 4 * 1048576) {
             lastShown = made;
-            setPhase('正在解压资源 · 已解压 ' + kb(made));
-            setPct(Math.min(94, 70 + (made / 52428800) * 22));
+            setPhase('正在解压资源', '已解压 ' + kb(made));
+            setPct(Math.min(92, 64 + (made / 52428800) * 26));
           }
         }
         buf = join(out);
         out = null;
-        meter.classList.remove('busy');
       }
 
-      setPct(97);
-      setPhase('正在进入世界…');
+      setPct(96);
+      setPhase('正在构建地形', '');
       var html = new TextDecoder('utf-8').decode(buf);
       if (html.indexOf('<html') < 0) throw new Error('页面数据格式不正确');
       setPct(100);
-      clearTimeout(slowTimer);
-      await new Promise(function (r) { setTimeout(r, 160); });
-      app.style.transition = 'opacity .18s ease';
+      setPhase('正在进入世界', '');
+      await new Promise(function (r) { setTimeout(r, 140); });
+      app.style.transition = 'opacity .16s linear';
       app.style.opacity = '0';
-      await new Promise(function (r) { setTimeout(r, 180); });
+      await new Promise(function (r) { setTimeout(r, 170); });
       document.open();
       document.write(html);
       document.close();

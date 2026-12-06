@@ -207,8 +207,9 @@ class TitleScreen extends MenuScreen {
       w: 200,
       h: 20,
       label: '多人游戏',
-      onClick: () => onlineGate(g, () => g.ui.open(new MultiplayerScreen(g, this)), this),
-      tip: ['加入公开房间、用邀请码加入朋友的房间，或者自己开一个（4–10 人）']
+      // 没有房间服务时直接进联机大厅（本地房间：邀请码加入 / 进世界后开房间）
+      onClick: () => g.ui.open(typeof LocalLobbyScreen !== 'undefined' && !RoomService.base() ? new LocalLobbyScreen(g, this) : new MultiplayerScreen(g, this)),
+      tip: ['用邀请码加入朋友的房间；开房间要先进入一个世界，再从暂停菜单开']
     }, {
       x: cx - 100,
       y: l + 48,
@@ -259,34 +260,6 @@ class TitleScreen extends MenuScreen {
       tip: ['全屏'],
       onClick: () => toggleFullscreen()
     } : null].filter(Boolean);
-    // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
-    if (Account.loggedIn) this.widgets.push({
-      x: 4,
-      y: 4,
-      w: Math.min(120, Font.width(Account.name) + 30),
-      h: 18,
-      label: fitText(Account.name, 110),
-      tip: ['账号：游戏名、识别码、退出登录'],
-      onClick: () => g.ui.open(new AccountScreen(g, this))
-    });else this.widgets.push({
-      x: 4,
-      y: 4,
-      w: 60,
-      h: 18,
-      gold: true,
-      label: '登录',
-      tip: [],
-      onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g))))
-    });
-    if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({
-      x: u.w - 112,
-      y: 4,
-      w: 108,
-      h: 18,
-      gold: true,
-      label: '解锁披风和联机',
-      onClick: () => g.ui.open(new UnlockScreen(g, this))
-    });
   }
   drawExtra(ui) {
     const c = ui.ctx,

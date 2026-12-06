@@ -1,11 +1,15 @@
-// Where the room service is (multiplayer/rooms): its HTTPS address, e.g. 'https://mc.example.com'.
-// share: the page address put into invite links (default: this page's own); ?rooms=<address> overrides rooms for testing.
+// 联机与房间服务地址。
+//
+// 本项目已经去掉 B站 账号 / 签到 / 公告 / 直播这些依赖上游服务器的功能，所以 rooms 留空：
+// 所有 "if (!RoomService.base()) return" 的地方都会自动跳过，也不再有任何登录门槛。
+//
+// p2p 是「本地房间」的信令地址（WebRTC 只跟它换信令，世界数据在房主与客人之间点对点直连）：
+//   ''                   → 用页面自己的地址（start.bat 启动时本机自带信令，见 start.py）
+//   'ws://1.2.3.4:8780'   → 指向局域网/公网上的自建信令（server.js 或 start.py --signal-only）
+//   'wss://你的域名'      → HTTPS 站点必须用 wss
+// 也可以不改文件，在页面地址后面加 ?p2p=wss://... 临时指定（见 p2p.js）。
 window.NET_CONFIG = {
-  // (port 8443: the IDC drops HTTPS to this name on 443 whenever it can read it - not on its 备案 whitelist - which
-  // was every HarmonyOS phone and some others; Caddy serves both ports)
-  rooms: 'https://xz.honghemc.cn:8443',
-  // 自建联机服务器（本地房间的信令）。只放这一个地址：wss/ws 都行，
-  // 例如 'wss://你的域名'（HTTPS 反代）或 'ws://IP:8780'
-  p2p: 'http://hn.frp.one:32599',
+  rooms: '',
+  p2p: '',
   share: ''
 };

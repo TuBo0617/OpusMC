@@ -44,6 +44,11 @@ RELEASE_URLS = [
 EXPECT_MARKERS = 104
 EXPECT_JS = 97
 EXPECT_MISC = 7
+# 已经整个删掉的源码段：外壳里还有，但重建时整段丢掉（连标记一起），页面里不再出现
+#   js/shareholders.js — 股东名单，本项目去掉了 B站 账号体系，这个界面一并删除
+DROPPED = {"js/shareholders.js"}
+DROP_MARKERS = EXPECT_MARKERS - len(DROPPED)
+DROP_JS = EXPECT_JS - sum(1 for d in DROPPED if d.startswith("js/"))
 
 # ---- 音效直连 ----
 # 官方 resources.download.minecraft.net 没有 Access-Control-Allow-Origin，浏览器 fetch 会拦；
@@ -240,6 +245,20 @@ def thin_sounds(page, args):
     return page[:st] + slim + page[en:]
 
 
+# 外壳里有一段「原版注入版」补丁，会把 RoomService 强制指回上游的 B站 服务器，
+# 那样 netconfig.js 里关掉账号服务的设置就白做了（登录/三连的门又会回来）。
+# 这里只摘掉这一行，同一段里的其他内容（AI 标识等）原样保留。
+ROOM_OVERRIDE = "RoomService.base = function () { return 'https://xz.honghemc.cn:8443'; };"
+
+
+def strip_room_override(page):
+    if ROOM_OVERRIDE not in page:
+        return page, 0
+    page = page.replace(ROOM_OVERRIDE,
+                        "/* 本项目已去掉 B站 服务器：联机走本机/自建信令，见 js/netconfig.js */")
+    return page, 1
+
+
 def build(page):
     markers = list(MARKER.finditer(page))
     if len(markers) != EXPECT_MARKERS:
@@ -248,13 +267,12 @@ def build(page):
     if js_count != EXPECT_JS:
         sys.exit("js 段数异常：%d（应为 %d）" % (js_count, EXPECT_JS))
 
-    pieces, pos, misc_i = [], 0, 0
+    pieces, pos, misc_i, dropped = [], 0, 0, 0
     for m in markers:
         start = m.end()
         end = page.find("</script>", start)
         if end < 0:
             sys.exit("%s：段尾找不到 </script>" % m.group(1))
-        pieces.append(page[pos:start])
         name = m.group(1)
         if name.startswith("js/"):
             rel = name
@@ -264,15 +282,21 @@ def build(page):
             rel = "misc/" + MISC_ORDER[misc_i]
             misc_i += 1
         path = os.path.join(SRC, rel)
-        if not os.path.isfile(path):
-            sys.exit("缺少源文件：%s" % rel)
+        if rel in DROPPED or not os.path.isfile(path):
+            # 源文件已删：整段（标记 + 内容 + </script>）一起丢掉
+            pieces.append(page[pos:m.start()])
+            pos = end + len("</script>")
+            dropped += 1
+            log("丢弃已删除的段：%s" % name)
+            continue
+        pieces.append(page[pos:start])
         body = open(path, encoding="utf-8").read().rstrip("\n") + "\n"
         if "</script>" in body:
             sys.exit("%s 里有 </script>，无法内联" % rel)
         pieces.append(body)
         pos = end
     pieces.append(page[pos:])
-    return "".join(pieces), misc_i
+    return "".join(pieces), misc_i, dropped
 
 
 def main():
@@ -296,14 +320,24 @@ def main():
     if args.sounds == "cdn":
         page = thin_sounds(page, args)
 
-    new_page, misc_used = build(page)
+    page, n_room = strip_room_override(page)
+    if n_room:
+        log("已摘掉外壳里强制指向上游服务器的补丁（%d 处）" % n_room)
+
+    new_page, misc_used, dropped = build(page)
     if misc_used != EXPECT_MISC:
         sys.exit("misc 段数异常：%d（应为 %d）" % (misc_used, EXPECT_MISC))
 
+    if dropped != len(DROPPED):
+        sys.exit("丢弃的段数不对：%d（应为 %d）" % (dropped, len(DROPPED)))
+
     # 自检：重新解析新页面，逐段与 src 比对
     checks = list(MARKER.finditer(new_page))
-    if len(checks) != EXPECT_MARKERS:
-        sys.exit("自检失败：新页面分分数 %d" % len(checks))
+    if len(checks) != DROP_MARKERS:
+        sys.exit("自检失败：新页面分段数 %d（应为 %d）" % (len(checks), DROP_MARKERS))
+    left = [m.group(1) for m in checks if m.group(1) in DROPPED]
+    if left:
+        sys.exit("自检失败：这些段本该删掉却还在：%s" % ", ".join(left))
     misc_i = 0
     for m in checks:
         start = m.end()
@@ -317,7 +351,8 @@ def main():
         want = open(os.path.join(SRC, rel), encoding="utf-8").read().rstrip("\n")
         if new_page[start:end].rstrip("\n") != want:
             sys.exit("自检失败：%s 段内容与源文件不一致" % rel)
-    log("自检通过：%d 段（%d js + %d misc）与 src/ 一致" % (EXPECT_MARKERS, EXPECT_JS, EXPECT_MISC))
+    log("自检通过：%d 段（%d js + %d misc）与 src/ 一致，已丢弃 %d 段" % (
+        DROP_MARKERS, DROP_JS, EXPECT_MISC, dropped))
 
     data = gzip.compress(new_page.encode("utf-8"), compresslevel=6)
     with open(args.out, "wb") as f:

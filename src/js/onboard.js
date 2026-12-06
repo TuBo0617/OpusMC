@@ -1291,12 +1291,7 @@ const Tips = {
         tip: null,
         onClick: () => g.ui.open(new WardrobeScreen(g, this))
       });
-      if (w.label === '资源包…') Object.assign(w, {
-        enabled: true,
-        label: '账号…',
-        tip: ['登录、游戏名、识别码、解锁'],
-        onClick: () => g.ui.open(new AccountScreen(g, this))
-      });
+      // （原来的「账号…」入口已经去掉：这个版本没有登录，皮肤外观直接存在本机）
     }
     const y = Math.max(...this.widgets.filter(w => w.y < u.h - 40).map(w => w.y)) + 24;
     if (y < u.h - 50) this.widgets.push({

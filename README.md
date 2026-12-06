@@ -5,6 +5,9 @@
 - 在线试玩：<https://tubo0617.github.io/OpusMC/>（首次加载约 13 MB，音效按需从镜像下载）
 - B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
 
+这个版本去掉了上游的 B站 账号体系：**没有登录、没有关注/三连解锁**，皮肤、披风、模组、联机都直接用；
+股东名单、签到、直播、云存档这些依赖账号服务的界面一并去掉。外观和资源都存在本机。
+
 ## 怎么玩
 
 **在线直接玩**：打开上面的网址即可，手机建议横屏。
@@ -32,28 +35,44 @@ cd payload_pkg && python3 -m http.server 8000
 > 运行时每个音效首次播放才按需下载（`window.SOUND_BASES`）。官方 `resources.download.minecraft.net`
 > 不返回 `Access-Control-Allow-Origin`，`fetch` 会被浏览器拦掉，所以默认走 jsDelivr 上的同字节镜像：
 > 整页因此从 46.7 MB 降到 13.9 MB，构建也快了。想强制回到内联包体（离线可用）：加 `--sounds inline`。
+>
+> **下载过的东西会留在本机**：加载器把 `payload.bin` 存进 Cache Storage（按内容哈希分版本，刷新直接读本地，
+> 换新版本才重新下载）；音效也走同一个机制（`opusmc-sounds`，用到六成配额就停止缓存）。
+>
+> **股东名单已删除**：`src/js/shareholders.js` 整个移除，构建器会把它那一段从外壳里丢掉
+> （`tools/rebuild_from_release.py` 的 `DROPPED`），页面里不再有这段脚本和入口按钮。
+
+## 加载画面
+
+`index.html` 是加载器，画面按 Java 版 1.17+ 的样子做的：纯色深底、居中的细进度条、白色像素字，
+左下角版本文案，阶段是真实的（正在下载资源 / 正在解压资源 / 正在构建地形 / 正在进入世界）。
+
+## 皮肤
+
+皮肤和装饰界面（标题页 → 皮肤和装饰）里可以直接选一张**本地 png 皮肤图**（64×64，或旧的 64×32，
+会自动补齐第二层和手臂），存在本机的 localStorage 里，刷新、重开都还在，不需要登录。
+外观（皮肤、披风、帽子、宠物、前缀）也都存在本机。
 
 **上传到 B站 Toy 平台**：把 `pack_for_toy.py` 产出的 `payload_pkg.zip` 直接上传发布即可。
 包内是 `index.html`（加载器）、`payload.bin`（整页）和几个占位 JS，不含图片文件。
 
-**本地房间联机**：开房前需要在 `src/js/netconfig.js` 里填好信令服务器地址：
+**本地房间联机**：世界在房主的设备上跑，信令只是让两边交换 SDP / ICE，之后点对点直连。
+
+- 同一局域网（最省事）：双击 `start.bat` 启动，日志里会打印 `局域网: http://192.168.x.x:8765/`。
+  朋友用这个地址打开页面 → 多人游戏 → 输邀请码；房主进入一个世界后按 Esc → **开房间**，把邀请码发出去。
+  信令就是这套 `start.py` 自带的（`tools/p2p_signal.py`，纯标准库，同一个端口，不需要装任何东西）。
+- 跨网络：需要一台能跑 WebSocket 的机器。可以 `node server.js`（见下），也可以让 `start.py` 这台机器做端口映射；
+  然后在页面地址后加一次 `?p2p=wss://你的地址`（会记在浏览器里），或在 `src/js/netconfig.js` 里写死 `p2p`。
 
 ```js
 window.NET_CONFIG = {
-  rooms: 'https://xz.honghemc.cn:8443', // 账号/关注/三连等，保持默认
-  p2p:   'wss://你的域名',               // 联机信令（只放这一个）
+  rooms: '',              // 留空：没有 B站 房间服务，也就是没有登录门槛
+  p2p:   '',              // 留空：用页面自己的地址（start.py 自带信令）
   share: ''
 };
 ```
 
-命令行修改：
-
-```bash
-python3 set_p2p.py wss://你的域名
-python3 build_payload.py && python3 pack_for_toy.py
-```
-
-联机用的是 WebRTC 直连（房主手机负责世界与区块，朋友之间点对点同步），信令服务器只需要很轻的转发：
+联机用的是 WebRTC 直连（房主设备负责世界与区块，朋友之间点对点同步），信令服务器只需要很轻的转发：
 
 ```bash
 # 在任意一台能公网访问的机器上

@@ -517,7 +517,12 @@ const Sound = {
 // Sounds decode on first use into a size-capped cache (least recently used goes first): decoding all 1316
 // files up front held ~230 MB of PCM.
 const SOUND_CACHE_BYTES = 32 << 20;
+// 音效缓存：Cache Storage 里的一个独立开，名字带了用途
+const AUDIO_CACHE = 'opusmc-sounds';
+const AUDIO_CACHE_MAX = 96 * 1048576; // 最多缓存这么多音效（超出就只走网络）
+
 Object.assign(Sound, {
+  cacheBytes: 0,
   buffers: new Map(),
   pending: new Map(),
   packReady: false,
@@ -573,6 +578,43 @@ Object.assign(Sound, {
     }
     return ['sounds/sfx/' + name + this.ext];
   },
+  // ---- 音效也存本地：同一台设备第二次进世界就不用再下（Cache Storage，刷新也在） ----
+  // 只受浏览器配额限制；用到六成配额就停止缓存，免得把别的数据挤掉。
+  async cachedFetch(url, opts) {
+    if (typeof self === 'undefined' || !self.caches) return fetch(url, opts);
+    let cache = null;
+    try {
+      cache = await caches.open(AUDIO_CACHE);
+    } catch (e) {
+      cache = null;
+    }
+    if (cache) {
+      try {
+        const hit = await cache.match(url);
+        if (hit) return hit;
+      } catch (e) {}
+    }
+    const res = await fetch(url, opts);
+    if (cache && res.ok && Sound.cacheBytes < AUDIO_CACHE_MAX) {
+      try {
+        const len = Number(res.headers.get('Content-Length')) || 40000;
+        if (await this.cacheBudget()) {
+          await cache.put(url, res.clone());
+          Sound.cacheBytes += len;
+        }
+      } catch (e) {}
+    }
+    return res;
+  },
+  async cacheBudget() {
+    if (!navigator.storage || !navigator.storage.estimate) return true;
+    try {
+      const est = await navigator.storage.estimate();
+      return !est.quota || est.usage < est.quota * 0.6;
+    } catch (e) {
+      return true;
+    }
+  },
   // 按顺序试每个地址，第一个拿到的就用；全失败返回 null（调用方退回合成音）。
   // 每个请求 8 秒超时：镜像被墙或很慢时，不会让预解码一直挂着。
   fetchFirst(list) {
@@ -582,7 +624,7 @@ Object.assign(Sound, {
       const url = list[i++];
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctl && setTimeout(() => ctl.abort(), 8000);
-      return fetch(url, ctl ? { signal: ctl.signal } : undefined)
+      return this.cachedFetch(url, ctl ? { signal: ctl.signal } : undefined)
         .then(r => { clearTimeout(timer); return r.ok ? r.arrayBuffer() : next(); })
         .catch(() => { clearTimeout(timer); return next(); });
     };
