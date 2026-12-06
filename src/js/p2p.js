@@ -37,6 +37,16 @@ const p2pBase = () => {
   return b || (location.protocol === 'https:' ? 'https://' : 'http://') + location.host;
 };
 const p2pUrl = () => p2pBase().replace(/^http/, 'ws') + '/p2p';
+// 有没有单独指定信令地址（?p2p=、js/netconfig.js、上次记住的）
+const p2pConfigured = () => {
+  try {
+    const q = new URLSearchParams(location.search).get('p2p');
+    if (q) return true;
+    if (window.NET_CONFIG && (NET_CONFIG.p2p || NET_CONFIG.roomsP2P)) return true;
+    if (localStorage.getItem('mcjs-p2p')) return true;
+  } catch (e) {}
+  return false;
+};
 const p2pBlocks = {
   applying: 0
 };
@@ -1952,7 +1962,9 @@ class LocalLobbyScreen extends FormScreen {
     this.note = '';
     this.drawFields(ui);
     this.note = nt;
-    Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 172, '#A0A0A0');
+    Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 158, '#A0A0A0');
+    // 线上静态页面（GitHub Pages 之类）没有 WebSocket：先说清楚，别让人白输邀请码
+    if (location.protocol === 'https:' && !p2pConfigured()) Font.center(c, fitText('这是线上页面，跑不了联机信令：开房间请用电脑上双击 start.bat，再让朋友用它的局域网地址打开', ui.w - 8), cx, 172, '#FFFF55');
     Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 186, '#A0A0A0');
     Font.center(c, fitText('当前信令：' + p2pBase(), ui.w - 8), cx, 200, '#808080');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 218, this.noteColor);
