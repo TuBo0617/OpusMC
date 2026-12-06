@@ -221,6 +221,20 @@ def extract_pkg():
     log("  已解压到 payload_pkg/")
 
 
+def prefer_local_payload():
+    """本地服务时把包体地址写成本地：payload_pkg/ 就在本机，绕去 CDN 反而慢得多。"""
+    src = os.path.join(PKG_DIR, "payload.src.js")
+    body = (
+        "/* 本地服务：包体就在同目录，直接用（CDN 留给线上页面） */\n"
+        'window.PAYLOAD_SRC = { ver: "local", file: "payload.bin", urls: ["payload.bin"] };\n'
+    )
+    try:
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(body)
+    except OSError:
+        pass
+
+
 def ensure_pkg(args):
     """确保 payload_pkg/ 就位：本地构建产物优先，其次 Release 包，必要时改品牌。"""
     if args.refetch:
@@ -245,6 +259,7 @@ def ensure_pkg(args):
             if not args.keep_brand:
                 with open(MARKER, "w", encoding="utf-8") as f:
                     f.write(REBRAND_TAG + "\n")
+        prefer_local_payload()
         return PKG_DIR
 
     # 2) 没有本地产物 → 用 Release 包
@@ -254,11 +269,13 @@ def ensure_pkg(args):
         extract_pkg()
 
     if args.keep_brand:
+        prefer_local_payload()
         return PKG_DIR
 
     if not rebranded():
         log("首次运行：把游戏包里的品牌统一为 OpusMC（约需 10-20 秒）")
         rebrand_pkg()
+    prefer_local_payload()
     return PKG_DIR
 
 
