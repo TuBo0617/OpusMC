@@ -177,6 +177,412 @@ function p2pFrames(id, payload, max) {
 }
 
 // ---- the matchmaking socket and one peer connection ----
+// ---------------------------------------------------------------------------
+// 跨网络联机：把 ntfy.sh 的公共主题当信令通道（零注册，线上静态页面也能用）
+//
+// 本地房间靠 start.py 自带的 WebSocket 信令，只能同一个局域网；GitHub Pages 这种静态
+// 托管根本没有 WebSocket。这里把「消息总线」换成 ntfy.sh（免费的公共 pub/sub，主题名
+// 就是房间码），双方交换 SDP / ICE，数据仍然走 WebRTC 点对点。
+//
+// 协议和本地信令服务器完全一致，所以 LocalHost / LocalGuest 的 800 行房间逻辑不用改：
+//   客人 publish {t:'join'} → 房主 publish {t:'joined'} + 内部喂一条 {t:'peer'}
+//   双方 publish {t:'signal', d:{sdp|cands}}
+// ntfy 单条消息上限 4 KB：ICE 候选先攒 600 ms 合并成一条；SDP 太大就切段发。
+// ---------------------------------------------------------------------------
+const NT_BASE = 'https://ntfy.sh';
+const ntCode = s => String(s || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+const ntTopic = s => 'opusmc-' + ntCode(s);
+const ntBytes = s => new TextEncoder().encode(s).length;
+// 跨网络房间码：8 位，去掉了 0/O/1/I 这类看着像的字符，念给朋友也不会错
+const p2pRoomCode = () => {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += A[Math.random() * A.length | 0];
+  return out;
+};
+
+// 默认 ICE：Cloudflare 的 STUN 国内直连可用（实测 3478/443 都通，google 的常常超时）。
+// TURN 由用户在「联机 → 中继」里填，存在 localStorage 的 mcjs-turn。
+const p2pIce = () => {
+  const list = [{
+    urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302']
+  }];
+  try {
+    const t = JSON.parse(localStorage.getItem('mcjs-turn') || '[]');
+    if (Array.isArray(t)) for (const x of t) if (x && x.urls) list.push(x);
+  } catch (e) {}
+  return {
+    iceServers: list,
+    // ntfy 信令：等 ICE 收集完再把整份 SDP 一次发出去。
+    // 逐条 trickle 每条要一个 HTTP 请求，ntfy 匿名发布有限速，实测会丢候选
+    // （结果就是「connected 一下又断了」）；一条 SDP 带全部候选只要 2 条消息。
+    noTrickle: true
+  };
+};
+
+// 中继（TURN）：双方都在手机流量后面（对称 NAT）时，打洞常常失败，需要一台服务器转发。
+// 存在 localStorage 的 mcjs-turn 里，形如 [{urls:['turn:x:3478'],username:'u',credential:'p'}]
+const p2pTurn = () => {
+  try {
+    const t = JSON.parse(localStorage.getItem('mcjs-turn') || '[]');
+    return Array.isArray(t) ? t.filter(x => x && x.urls) : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+class NtfySignal {
+  constructor(code, me) {
+    this.code = ntCode(code);
+    this.me = me;
+    this.readyState = 0;
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this.closed = false;
+    this.seen = new Set();
+    this.parts = {};
+    this.cands = [];
+    this.candTimer = 0;
+    this.ctl = null;
+    this.startedAt = Math.floor(Date.now() / 1000);
+  }
+  async connect() {
+    this.ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const opt = {
+      headers: {
+        Accept: 'text/event-stream'
+      },
+      cache: 'no-store'
+    };
+    if (this.ctl) opt.signal = this.ctl.signal;
+    const res = await fetch(NT_BASE + '/' + ntTopic(this.code) + '/sse?since=60s', opt);
+    if (!res.ok || !res.body) throw new Error('信令通道 ntfy.sh 返回 ' + res.status);
+    this.readyState = 1;
+    this.onopen && this.onopen();
+    this.pump(res.body);
+    return this;
+  }
+  async pump(body) {
+    const reader = body.getReader(),
+      dec = new TextDecoder();
+    let buf = '';
+    try {
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) break;
+        buf += dec.decode(step.value, {
+          stream: true
+        });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (line.indexOf('data:') !== 0) continue;
+          let m;
+          try {
+            m = JSON.parse(line.slice(5).trim());
+          } catch (e) {
+            continue;
+          }
+          if (m && m.event === 'message') this.got(m);
+        }
+      }
+    } catch (e) {}
+    if (!this.closed) {
+      this.readyState = 3;
+      this.onclose && this.onclose();
+    }
+  }
+  got(m) {
+    if (m.id) {
+      if (this.seen.has(m.id)) return;
+      this.seen.add(m.id);
+      if (this.seen.size > 300) this.seen.clear();
+    }
+    // 订阅时 ntfy 会把最近一分钟的旧消息重放一遍：丢掉订阅之前发的
+    if (m.time && m.time < this.startedAt - 2) return;
+    let p;
+    try {
+      p = JSON.parse(String(m.message || ''));
+    } catch (e) {
+      return;
+    }
+    if (!p || p.v !== 1 || p.f === this.me) return;
+    if (p.seg) {
+      const key = p.f + ':' + p.k,
+        i = p.seg[0],
+        n = p.seg[1];
+      const arr = this.parts[key] = this.parts[key] || new Array(n);
+      arr[i] = p.b;
+      if (arr.filter(x => x != null).length < n) return;
+      delete this.parts[key];
+      try {
+        p = JSON.parse(arr.join(''));
+      } catch (e) {
+        return;
+      }
+    }
+    if (p.to && p.to !== this.me) return;
+    if (this.onmessage) this.onmessage({
+      data: JSON.stringify(p)
+    });
+  }
+  send(str) {
+    if (this.readyState !== 1) return;
+    let o;
+    try {
+      o = JSON.parse(str);
+    } catch (e) {
+      return;
+    }
+    if (o.cand) {
+      this.cands.push(o.cand);
+      clearTimeout(this.candTimer);
+      this.candTimer = setTimeout(() => this.flushCands(), 600);
+      return;
+    }
+    this.post(o);
+  }
+  flushCands() {
+    if (!this.cands.length) return;
+    const list = this.cands;
+    this.cands = [];
+    this.post({
+      t: 'signal',
+      d: {
+        cands: list
+      }
+    });
+  }
+  post(o) {
+    if (this.closed) return;
+    const body = JSON.stringify(Object.assign({
+      v: 1,
+      f: this.me
+    }, o));
+    const url = NT_BASE + '/' + ntTopic(this.code);
+    const push = b => fetch(url, {
+      method: 'POST',
+      body: b,
+      cache: 'no-store'
+    }).catch(() => {});
+    if (ntBytes(body) <= 3600) {
+      push(body);
+      return;
+    }
+    // 太长（含完整 SDP）：切成几段，带同一个 k 和序号
+    const k = Math.random().toString(36).slice(2, 8),
+      size = 3000,
+      n = Math.ceil(body.length / size);
+    for (let i = 0; i < n; i++) push(JSON.stringify({
+      v: 1,
+      f: this.me,
+      seg: [i, n],
+      k,
+      b: body.slice(i * size, (i + 1) * size)
+    }));
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.candTimer);
+    this.readyState = 3;
+    try {
+      this.ctl && this.ctl.abort();
+    } catch (e) {}
+  }
+}
+
+// 长得像 WebSocket 的信令通道：LocalHost / LocalGuest 原样用 ws.onopen/onmessage/send/close。
+// 它顺手把「本地信令服务器」那一层的职责（分配 peer、回 hosted/joined、广播 gone）也在房主端做掉。
+class NtfySocket {
+  constructor(code, role) {
+    this.code = ntCode(code);
+    this.isHost = role === 'host';
+    this.me = this.isHost ? 'host' : 'g' + Math.random().toString(36).slice(2, 8);
+    this.readyState = 0; // 0 连接中 / 1 已连 / 3 已关
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this.onerror = null;
+    this.name = '';
+    this.early = [];
+    this.joined = false;
+    this.joinTimer = 0;
+    this.sig = new NtfySignal(this.code, this.me);
+    this.sig.onmessage = e => this.intake(e);
+    this.sig.onclose = () => this.shut();
+    setTimeout(() => this.begin(), 30); // 给调用方设置 onopen 的机会
+  }
+  begin() {
+    this.sig.connect().then(() => {
+      this.readyState = 1;
+      this.onopen && this.onopen();
+    }).catch(err => {
+      this.readyState = 3;
+      this.onerror && this.onerror(err);
+      this.shut();
+    });
+  }
+  shut() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    clearTimeout(this.joinTimer);
+    this.onclose && this.onclose();
+  }
+  intake(e) {
+    let m;
+    try {
+      m = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    const up = o => this.onmessage && this.onmessage({
+      data: JSON.stringify(o)
+    });
+    if (this.isHost) {
+      if (m.t === 'join') {
+        this.post({
+          t: 'joined',
+          to: m.f,
+          host: this.name || '房主',
+          ice: p2pIce()
+        });
+        // 稍等一下再发 offer，免得 joined 还没到客人就先收到 signal
+        setTimeout(() => up({
+          t: 'peer',
+          id: m.f,
+          name: m.n || '玩家'
+        }), 120);
+        return;
+      }
+      if (m.t === 'signal') {
+        up({
+          t: 'signal',
+          from: m.f,
+          data: m.d
+        });
+        return;
+      }
+      if (m.t === 'bye') {
+        up({
+          t: 'gone',
+          id: m.f
+        });
+      }
+      return;
+    }
+    // 客人
+    if (m.t === 'joined') {
+      this.joined = true;
+      clearTimeout(this.joinTimer);
+      up(m);
+      const q = this.early;
+      this.early = [];
+      for (const x of q) up(x);
+      return;
+    }
+    if (m.t === 'signal') {
+      const ev = {
+        t: 'signal',
+        data: m.d
+      };
+      if (!this.joined) {
+        this.early.push(ev);
+        return;
+      }
+      up(ev);
+      return;
+    }
+    if (m.t === 'closed') up({
+      t: 'closed'
+    });
+  }
+  post(o) {
+    this.sig.post(o);
+  }
+  send(str) {
+    if (this.readyState !== 1) return;
+    let o;
+    try {
+      o = JSON.parse(str);
+    } catch (e) {
+      return;
+    }
+    if (this.isHost) {
+      if (o.t === 'host') {
+        this.name = o.name || '';
+        setTimeout(() => this.onmessage && this.onmessage({
+          data: JSON.stringify({
+            t: 'hosted',
+            ice: p2pIce(),
+            sponsorText: '跨网络房间：世界跑在房主设备上，两边都保持页面在前台'
+          })
+        }), 0);
+        return;
+      }
+      if (o.t === 'signal') {
+        if (o.data && o.data.cand) {
+          this.sig.send(JSON.stringify(o.data));
+          return;
+        }
+        this.post({
+          t: o.to ? 'signal' : 'signal',
+          to: o.to,
+          d: o.data
+        });
+        return;
+      }
+      if (o.t === 'leave' || o.t === 'bye') {
+        this.post({
+          t: 'bye',
+          id: o.id
+        });
+        return;
+      }
+      return;
+    }
+    // 客人
+    if (o.t === 'join') {
+      this.name = o.name || '';
+      this.post({
+        t: 'join',
+        n: this.name
+      });
+      this.joinTimer = setTimeout(() => {
+        if (this.joined) return;
+        this.onmessage && this.onmessage({
+          data: JSON.stringify({
+            t: 'error',
+            reason: '房间 ' + this.code.toUpperCase() + ' 没有响应：房主可能没开跨网络房间、已经关掉了，或者房间码不一样。\n\n房间里的世界跑在房主的手机上，房主必须停在那个世界里（页面保持在前台）。'
+          })
+        });
+      }, 12000);
+      return;
+    }
+    if (o.t === 'signal') {
+      if (o.data && o.data.cand) {
+        this.sig.send(JSON.stringify(o.data));
+        return;
+      }
+      this.post({
+        t: 'signal',
+        d: o.data
+      });
+      return;
+    }
+  }
+  close() {
+    clearTimeout(this.joinTimer);
+    if (!this.isHost && this.joined) this.post({
+      t: 'bye'
+    });
+    this.readyState = 3;
+    this.sig.close();
+  }
+}
+
 class P2PLink {
   constructor(ice, onMsg, onState) {
     this.ice = ice;
@@ -185,11 +591,23 @@ class P2PLink {
     this.pending = [];
   }
   make(sendSignal) {
+    this.sendSignal = sendSignal;
+    this.sent = false;
+    this.pool = [];       // 本端收集到的候选
+    this.answerer = false; // 收到别人 offer 的一方
     const pc = this.pc = new RTCPeerConnection({
       iceServers: this.ice.iceServers || [],
       iceTransportPolicy: this.ice.relayOnly ? 'relay' : 'all'
     });
     pc.onicecandidate = e => {
+      if (this.ice.noTrickle) {
+        if (e.candidate) {
+          this.pool.push(e.candidate.toJSON());
+          return;
+        }
+        this.flush();
+        return;
+      }
       if (e.candidate) sendSignal({
         cand: e.candidate.toJSON()
       });
@@ -210,17 +628,51 @@ class P2PLink {
       }
     };
   }
+  // 收集结束时发一次，谁发的什么取决于角色：
+  //   发起方（房主）：offer 早就发出去了（那时还没有候选，见 addPeer），这里只补一批候选
+  //   应答方（客人）：整份 answer —— 这时 SDP 里已经带上了自己的 srflx
+  // 为什么非要这样：实测 Chromium 一旦看到 remote offer 里已经有候选，就不再做本地 STUN
+  // 收集了（四种配置都只出 2 个 host 候选、0 个 srflx）。双方都拿不到公网映射就没法在
+  // 对称 NAT（手机流量）之间打洞。让 offer 空着发，客人就会正常收集。
+  flush() {
+    if (this.sent) return;
+    const pc = this.pc,
+      send = this.sendSignal || (() => {});
+    if (this.answerer) {
+      if (!pc || !pc.localDescription || !pc.localDescription.sdp) return;
+      this.sent = true;
+      send({
+        sdp: pc.localDescription.toJSON()
+      });
+      return;
+    }
+    if (!this.pool.length) return;
+    this.sent = true;
+    send({
+      cands: this.pool
+    });
+    this.pool = [];
+  }
   async signal(d, sendSignal) {
     const pc = this.pc;
     if (d.sdp) {
+      if (d.sdp.type === 'offer') this.answerer = true;
       await pc.setRemoteDescription(d.sdp);
       for (const c of this.pending) await pc.addIceCandidate(c).catch(() => {});
       this.pending = [];
       if (d.sdp.type === 'offer') {
         await pc.setLocalDescription(await pc.createAnswer());
-        sendSignal({
+        if (this.ice.noTrickle) {
+          // gathering 结束会走 onicecandidate(null) → flush；这里只是兜底（STUN 卡住时别一直等）
+          setTimeout(() => this.flush(), 4000);
+        } else sendSignal({
           sdp: pc.localDescription.toJSON()
         });
+      }
+    } else if (d.cands) {
+      // ntfy 信令把候选攒成一批发（省消息数）：逐条加进去
+      for (const c of d.cands) {
+        if (pc.remoteDescription) await pc.addIceCandidate(c).catch(() => {});else this.pending.push(c);
       }
     } else if (d.cand) {
       if (pc.remoteDescription) await pc.addIceCandidate(d.cand).catch(() => {});else this.pending.push(d.cand);
@@ -329,9 +781,10 @@ class GuestAvatar extends NetPlayer {
 
 // ================================== the host ==================================
 class LocalHost {
-  constructor(g, code) {
+  constructor(g, code, net) {
     this.g = g;
     this.code = code;
+    this.net = !!net; // 跨网络房间：信令走 ntfy.sh
     this.peers = new Map();
     this.nextEnt = 1;
     this.blocks = [];
@@ -341,7 +794,7 @@ class LocalHost {
   }
   open() {
     return new Promise((res, rej) => {
-      const ws = this.ws = new WebSocket(p2pUrl());
+      const ws = this.ws = this.net ? new NtfySocket(this.code, 'host') : new WebSocket(p2pUrl());
       ws.onopen = () => ws.send(JSON.stringify({
         t: 'host',
         code: this.code,
@@ -372,7 +825,7 @@ class LocalHost {
         } else if (m.t === 'gone') this.dropPeer(m.id, '离开了');
       };
       ws.onclose = () => {
-        if (this.state === 'connecting') rej(new Error('连不上信令服务器 ' + p2pUrl() + '（本地房间要用 start.bat 启动的服务）'));
+        if (this.state === 'connecting') rej(new Error(this.net ? '连不上跨网络信令（ntfy.sh）：检查一下手机网络，或者换个网络再试' : '连不上信令服务器 ' + p2pUrl() + '（本地房间要用 start.bat 启动的服务）'));
         if (this.state === 'open') {
           this.state = 'closed';
           this.g.ui.message('游戏正在更新中…请稍后：已经在房间里的朋友不受影响，新的人暂时进不来', '#FFAA00');
@@ -406,9 +859,11 @@ class LocalHost {
     }));
     this.peers.set(id, p);
     await pc.setLocalDescription(await pc.createOffer());
+    // 立即发：这时还没收集到候选，客人收到后才会正常跑 STUN（见 P2PLink.flush 的注释）
     this.sig(id, {
       sdp: pc.localDescription.toJSON()
     });
+    if (p.link.ice && p.link.ice.noTrickle) setTimeout(() => p.link.flush(), 5000);
     // (no answer within 30 s: let go)
     setTimeout(() => {
       if (this.peers.get(id) === p && !p.joined) this.dropPeer(id, '没连上（网络不通）');
@@ -859,10 +1314,11 @@ class LocalHost {
 
 // ================================== the guest ==================================
 class LocalGuest {
-  constructor(g, code, name) {
+  constructor(g, code, name, net) {
     this.g = g;
     this.code = code;
     this.name = name;
+    this.net = !!net;
     this.reqs = new Map();
     this.nextReq = 1;
     this.mirrors = new Map();
@@ -875,7 +1331,7 @@ class LocalGuest {
     return new Promise((res, rej) => {
       this.res = res;
       this.rej = rej;
-      const ws = this.ws = new WebSocket(p2pUrl());
+      const ws = this.ws = this.net ? new NtfySocket(this.code, 'guest') : new WebSocket(p2pUrl());
       ws.onopen = () => ws.send(JSON.stringify({
         t: 'join',
         code: this.code,
@@ -913,7 +1369,7 @@ class LocalGuest {
       ws.onerror = () => {
         if (this.state === 'connecting') {
           this.state = 'left';
-          rej(new Error('连不上信令服务器 ' + p2pUrl() + '：本地房间要靠 start.bat 起的服务，线上页面则需要在地址后面加 ?p2p=wss://… 指向一台能跑 WebSocket 的机器'));
+          rej(new Error(this.net ? '连不上跨网络信令（ntfy.sh）：检查一下手机网络再试' : '连不上信令服务器 ' + p2pUrl() + '（本地房间要用 start.bat 启动的服务）'));
         }
       };
     });
@@ -1610,7 +2066,8 @@ class LocalRoomScreen extends FormScreen {
     super(game, '开本地房间', parent);
     this.pauses = false;
     this.titleY = 8;
-    this.code = '';
+    this.code = p2pRoomCode();
+    this.net = location.protocol === 'https:'; // 线上页面没有本地信令，默认开跨网络
     this.busy = false;
     const fps = game.fps || 0,
       mem = navigator.deviceMemory || 8;
@@ -1635,12 +2092,11 @@ class LocalRoomScreen extends FormScreen {
       y: u.h - 54,
       w: 98,
       h: 20,
-      label: '随机邀请码',
+      label: () => this.net ? '跨网络：开' : '同一 WiFi',
+      gold: this.net,
+      tip: ['跨网络：信令走 ntfy.sh（零注册），朋友在任何网络、用手机也能连', '同一 WiFi：信令用本机 start.bat，只有同一个局域网能连，但延迟更低'],
       onClick: () => {
-        const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-        let s = '';
-        for (let i = 0; i < 8; i++) s += A[Math.random() * A.length | 0];
-        this.code = s;
+        this.net = !this.net;
         this.layout();
       }
     }, {
@@ -1662,13 +2118,13 @@ class LocalRoomScreen extends FormScreen {
     this.busy = true;
     this.say('正在开房间…');
     this.layout();
-    const h = new LocalHost(g, this.code);
+    const h = new LocalHost(g, this.code, this.net);
     try {
       await h.open();
       g.p2pHost = h;
       g.ui.hideInput();
       g.ui.close();
-      g.ui.message(`本地房间已经开好：邀请码 ${this.code}（暂停 → 本地房间 可以复制邀请、查看在场的人）`, '#55FF55');
+      g.ui.message(this.net ? `跨网络房间已经开好：房间码 ${this.code} —— 发给朋友，他们在「多人游戏」里选「跨网络加入」输进去就行（任何网络都可以，不用连同一个 WiFi）` : `本地房间已经开好：邀请码 ${this.code}（暂停 → 本地房间 可以复制邀请、查看在场的人）`, '#55FF55');
       Telemetry.count && Telemetry.count('p2p_host');
     } catch (e) {
       this.busy = false;
@@ -1694,7 +2150,8 @@ class LocalRoomScreen extends FormScreen {
         y += 10;
       }
     }
-    if (this.weak) Font.center(c, fitText(TouchDevice.kind === 'phone' ? '在手机上开房间不太推荐：发热和后台断开都很常见' : '你的设备现在帧率偏低，不太推荐开本地房间', ui.w - 8), cx, 118, '#FF8080');
+    if (this.net) Font.center(c, fitText('跨网络房间：信令走 ntfy.sh，世界还是跑在你这台设备上', ui.w - 8), cx, 112, '#55FF55');
+    if (this.weak) Font.center(c, fitText(TouchDevice.kind === 'phone' ? '在手机上开房间不太推荐：发热和后台断开都很常见（两边都要把页面放在前台）' : '你的设备现在帧率偏低，不太推荐开本地房间', ui.w - 8), cx, 124, '#FF8080');
     this.drawFields(ui);
   }
 }
@@ -1838,12 +2295,12 @@ class LocalRoomStatusScreen extends MenuScreen {
     if (this.fields.code) this.fields.code.filter = v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
   };
 })();
-async function joinLocalRoom(g, code, parent) {
+async function joinLocalRoom(g, code, parent, net) {
   // 名字来自设置（选项 → 名字），中文也可以用
   const name = nameOf(g);
   g.ui.hideInput();
   g.ui.open(new LoadingScreen(g, '正在连接本地房间 ' + code + '…'));
-  const G = new LocalGuest(g, code, name);
+  const G = new LocalGuest(g, code, name, net);
   try {
     await G.join();
   } catch (e) {
@@ -1878,11 +2335,20 @@ class LocalLobbyScreen extends FormScreen {
       w: 96,
       h: 20,
       gold: true,
-      label: () => this.busy ? '正在连接…' : '加入房间',
+      label: () => this.busy ? '正在连接…' : '跨网络加入',
       enabled: !this.busy,
-      onClick: () => this.join()
+      tip: ['任何网络都能连：两个手机各用流量也可以（信令走 ntfy.sh，零注册）'],
+      onClick: () => this.join(true)
     }, {
       x: cx - 150,
+      y: 84,
+      w: 148,
+      h: 20,
+      label: '同一 WiFi 加入',
+      tip: ['信令用本机 start.bat 起的服务，只有连同一个路由器才能连，延迟更低'],
+      onClick: () => this.join(false)
+    }, {
+      x: cx + 2,
       y: 84,
       w: 148,
       h: 20,
@@ -1890,17 +2356,18 @@ class LocalLobbyScreen extends FormScreen {
       tip: ['开房间要用你自己的世界：先进入一个世界，再从暂停菜单点「开房间」'],
       onClick: () => this.host()
     }, {
-      x: cx + 2,
-      y: 84,
+      x: cx - 150,
+      y: 112,
       w: 148,
       h: 20,
-      label: '把信令地址换成我的…',
-      tip: ['页面和数据都在本机时，信令就在本机跑；要跨网络联机得有一台能跑 WebSocket 的机器'],
-      onClick: () => this.askSignal()
+      gold: p2pTurn().length > 0,
+      label: () => p2pTurn().length ? '中继：已配置' : '中继设置…',
+      tip: ['双方都在手机流量后面时，打洞可能失败：填一台 TURN 中继服务器就一定能连上', '格式：turn:主机:3478|用户名|密码（多个地址用英文逗号隔开）'],
+      onClick: () => this.askTurn()
     }, {
-      x: cx - 150,
-      y: 116,
-      w: 300,
+      x: cx + 2,
+      y: 112,
+      w: 148,
       h: 20,
       label: '返回',
       onClick: () => {
@@ -1910,20 +2377,63 @@ class LocalLobbyScreen extends FormScreen {
     }];
     this.focus('code');
   }
-  join() {
+  join(net) {
     const g = this.game,
       code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
     if (code.length < 6) {
-      this.say('邀请码要 6–12 位英文字母或数字', true);
+      this.say('房间码要 6–12 位英文字母或数字', true);
       this.focus('code');
       return;
     }
     g.settings.netName = this.name();
     g.saveSettings();
-    joinLocalRoom(g, code, this);
+    joinLocalRoom(g, code, this, net);
+  }
+  // 中继（TURN）设置：一行文本，写进 localStorage.mcjs-turn
+  askTurn() {
+    const g = this.game,
+      cur = p2pTurn()[0];
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.placeholder = 'turn:你的服务器:3478|用户名|密码';
+    if (cur) inp.value = (Array.isArray(cur.urls) ? cur.urls.join(',') : cur.urls) + '|' + (cur.username || '') + '|' + (cur.credential || '');
+    let done = false;
+    const finish = save => {
+      if (done) return;
+      done = true;
+      const v = String(inp.value || '').trim();
+      try {
+        if (save && v) {
+          const parts = v.split('|'),
+            urls = parts[0].split(',').map(x => x.trim()).filter(Boolean),
+            user = (parts[1] || '').trim(),
+            pass = (parts[2] || '').trim();
+          if (!urls.length || !/^(turn|turns):/.test(urls[0])) {
+            this.say('地址要以 turn: 或 turns: 开头', true);
+            done = false;
+            return;
+          }
+          localStorage.setItem('mcjs-turn', JSON.stringify([{ urls, username: user, credential: pass }]));
+          this.say('中继已保存：' + urls[0] + '（下次开 / 进房间生效）');
+        } else if (!save) {
+          this.say('已清除中继设置');
+        }
+      } catch (e) {
+        this.say('保存失败：' + e.message, true);
+      }
+      g.ui.hideInput();
+      this.layout();
+    };
+    inp.style.cssText = 'position:fixed;left:-9999px;top:0';
+    inp.onchange = () => finish(true);
+    inp.onblur = () => finish(true);
+    document.body.appendChild(inp);
+    inp.focus();
+    inp.select();
+    this.say('填 TURN 服务器（turn:主机:3478|用户名|密码），回车保存；留空回车＝清除');
   }
   host() {
-    this.say('开房间要用你的世界：先玩单人游戏，进入世界后按 Esc，点「开房间」');
+    this.say('开房间要用你的世界：先玩单人游戏，进入世界后按 Esc，点「开房间」；那里可以选「跨网络」');
   }
   askSignal() {
     const g = this.game,
@@ -1962,11 +2472,9 @@ class LocalLobbyScreen extends FormScreen {
     this.note = '';
     this.drawFields(ui);
     this.note = nt;
-    Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 158, '#A0A0A0');
-    // 线上静态页面（GitHub Pages 之类）没有 WebSocket：先说清楚，别让人白输邀请码
-    if (location.protocol === 'https:' && !p2pConfigured()) Font.center(c, fitText('这是线上页面，跑不了联机信令：开房间请用电脑上双击 start.bat，再让朋友用它的局域网地址打开', ui.w - 8), cx, 172, '#FFFF55');
-    Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 186, '#A0A0A0');
-    Font.center(c, fitText('当前信令：' + p2pBase(), ui.w - 8), cx, 200, '#808080');
+    Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 142, '#A0A0A0');
+    Font.center(c, fitText('跨网络：任何网络都能连，两个手机各用流量也行 · 同一 WiFi：更快', ui.w - 8), cx, 156, '#808080');
+    Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 170, '#A0A0A0');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 218, this.noteColor);
   }
 }
