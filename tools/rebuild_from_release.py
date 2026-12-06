@@ -29,7 +29,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from build_payload import MARKER, MISC_ORDER, SRC, rebrand  # noqa: E402
+from build_payload import MARKER, MISC_ORDER, SRC  # noqa: E402
 
 OUT = os.path.join(ROOT, "payload.bin")
 PKG_PAYLOAD = os.path.join(ROOT, "payload_pkg", "payload.bin")
@@ -44,9 +44,48 @@ EXPECT_MARKERS = 104
 EXPECT_JS = 97
 EXPECT_MISC = 7
 
+# 外壳里要清洗掉的旧品牌名（TinyMC 是上游品牌，YYMC 更早）
+NAME_RE = re.compile(r"[Tt][Ii][Nn][Yy][Mm][Cc]|YYMC|yymc")
+B64_CHAR = re.compile(r"[A-Za-z0-9+/=]")
+
 
 def log(msg):
     print(msg, flush=True)
+
+
+def brand_of(word):
+    if word == "YYMC":
+        return "OpusMC"
+    if word in ("yymc", "tinymc"):
+        return "opusmc"
+    if word.isupper():
+        return "OPUSMC"
+    return "OpusMC"
+
+
+def _in_base64(text, start, end, min_len=120):
+    a = start
+    while a > 0 and B64_CHAR.match(text[a - 1]):
+        a -= 1
+    b = end
+    while b < len(text) and B64_CHAR.match(text[b]):
+        b += 1
+    return b - a > min_len
+
+
+def rebrand(text):
+    """旧品牌名 → OpusMC，跳过 base64 资源段（那里改字会毁贴图/音效）。"""
+    out, pos, done, skipped = [], 0, 0, 0
+    for m in NAME_RE.finditer(text):
+        if _in_base64(text, m.start(), m.end()):
+            skipped += 1
+            continue
+        out.append(text[pos:m.start()])
+        out.append(brand_of(m.group(0)))
+        pos = m.end()
+        done += 1
+    out.append(text[pos:])
+    return "".join(out), done, skipped
 
 
 def read_page(args):
@@ -74,8 +113,12 @@ def read_page(args):
     for url in RELEASE_URLS:
         try:
             log("下载外壳：%s" % url)
+            handlers = []
+            if args.proxy:
+                handlers.append(urllib.request.ProxyHandler({"http": args.proxy, "https": args.proxy}))
+            opener = urllib.request.build_opener(*handlers)
             req = urllib.request.Request(url, headers={"User-Agent": "OpusMC-build/1.0"})
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with opener.open(req, timeout=180) as resp:
                 data = resp.read()
             if zipfile.is_zipfile(__import__("io").BytesIO(data)):
                 with zipfile.ZipFile(__import__("io").BytesIO(data)) as z:
@@ -130,6 +173,8 @@ def main():
     ap = argparse.ArgumentParser(description="从 Release 整页重建 payload.bin")
     ap.add_argument("--page", help="直接用这个整页文件当外壳")
     ap.add_argument("--download", action="store_true", help="强制从 Release 下载外壳")
+    ap.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"),
+                    help="下载外壳用的代理，默认取 HTTPS_PROXY 环境变量")
     ap.add_argument("--out", default=OUT, help="输出的 payload.bin 路径")
     args = ap.parse_args()
 
