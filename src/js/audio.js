@@ -563,20 +563,44 @@ Object.assign(Sound, {
       this.cacheBytes -= b.length * b.numberOfChannels * 4;
     }
   },
+  // 音效文件地址：构建脚本会写 window.SOUND_BASES（资源镜像，带 CORS），
+  // 没有它就退回同源的 sounds/sfx/<name>.m4a（旧行为）。
+  // 官方 resources.download.minecraft.net 不带 Access-Control-Allow-Origin，
+  // fetch 会被浏览器拦掉，所以走 jsDelivr 上的官方资源镜像（同字节，CORS 允许）。
+  urls(name) {
+    if (window.SOUND_BASES && window.SOUND_BASES.length) {
+      return window.SOUND_BASES.map(b => b + name + '.ogg');
+    }
+    return ['sounds/sfx/' + name + this.ext];
+  },
+  // 按顺序试每个地址，第一个拿到的就用；全失败返回 null（调用方退回合成音）。
+  // 每个请求 8 秒超时：镜像被墙或很慢时，不会让预解码一直挂着。
+  fetchFirst(list) {
+    let i = 0;
+    const next = () => {
+      if (i >= list.length) return null;
+      const url = list[i++];
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctl && setTimeout(() => ctl.abort(), 8000);
+      return fetch(url, ctl ? { signal: ctl.signal } : undefined)
+        .then(r => { clearTimeout(timer); return r.ok ? r.arrayBuffer() : next(); })
+        .catch(() => { clearTimeout(timer); return next(); });
+    };
+    return Promise.resolve(next()).catch(() => null);
+  },
   decode(name) {
     const have = this.cached(name);
     if (have) return Promise.resolve(have);
     if (this.pending.has(name)) return this.pending.get(name);
     if (!window.SOUNDS || !this.ctx) return Promise.resolve(null);
     let data;
-    if (SOUNDS.files) {
-      const b64 = SOUNDS.files[name];
-      if (!b64) return Promise.resolve(null);
+    const b64 = SOUNDS.files && SOUNDS.files[name];
+    if (b64) {
       const bin = atob(b64),
         arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
       data = Promise.resolve(arr.buffer);
-    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null);
+    } else data = this.fetchFirst(this.urls(name));
     const dec = ab => ab && new Promise(res => this.ctx.decodeAudioData(ab, res, () => res(null)));
     let came = false;
     const p = data.then(ab => {
@@ -585,7 +609,7 @@ Object.assign(Sound, {
     }).catch(() => null)
     // a file that came but would not decode: this browser can't read that kind, the other kind from now on
     .then(buf => {
-      if (buf || !came || SOUNDS.files || this.switched) return buf;
+      if (buf || !came || SOUNDS.files || window.SOUND_BASES || this.switched) return buf;
       this.switched = true;
       this.ext = this.ext === '.m4a' ? '.ogg' : '.m4a';
       return fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null).then(dec).catch(() => null);

@@ -2,7 +2,7 @@
 
 网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、支持本地房间联机（房主设备提供世界，服务器只做信令）。
 
-- 在线试玩：<https://tubo0617.github.io/OpusMC/>（首次加载约 46 MB，稍等）
+- 在线试玩：<https://tubo0617.github.io/OpusMC/>（首次加载约 13 MB，音效按需从镜像下载）
 - B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
 
 ## 怎么玩
@@ -26,7 +26,12 @@ cd payload_pkg && python3 -m http.server 8000
 
 > 说明：官方 `build_payload.py` 需要上游已删除的 `payload.original.bin`（原始外壳）才能跑，
 > 干净 clone 里没有它。`tools/rebuild_from_release.py` 改为把 Release 里构建好的整页当作外壳，
-> 只替换 `src/` 对应的 104 个源码段，产出等价，且不重新打包 4000+ 个音效文件。
+> 只替换 `src/` 对应的 104 个源码段，产出等价。
+>
+> **音效不再内联**：原包把 4299 个音效以 base64 塞进整页（约 46 MB）。构建器只保留音效事件表，
+> 运行时每个音效首次播放才按需下载（`window.SOUND_BASES`）。官方 `resources.download.minecraft.net`
+> 不返回 `Access-Control-Allow-Origin`，`fetch` 会被浏览器拦掉，所以默认走 jsDelivr 上的同字节镜像：
+> 整页因此从 46.7 MB 降到 13.9 MB，构建也快了。想强制回到内联包体（离线可用）：加 `--sounds inline`。
 
 **上传到 B站 Toy 平台**：把 `pack_for_toy.py` 产出的 `payload_pkg.zip` 直接上传发布即可。
 包内是 `index.html`（加载器）、`payload.bin`（整页）和几个占位 JS，不含图片文件。

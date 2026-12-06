@@ -20,6 +20,7 @@
 
 import argparse
 import gzip
+import json
 import os
 import re
 import sys
@@ -43,6 +44,16 @@ RELEASE_URLS = [
 EXPECT_MARKERS = 104
 EXPECT_JS = 97
 EXPECT_MISC = 7
+
+# ---- 音效直连 ----
+# 官方 resources.download.minecraft.net 没有 Access-Control-Allow-Origin，浏览器 fetch 会拦；
+# jsDelivr 上的官方资源镜像内容同字节、带 CORS，且国内有节点，所以默认走它。
+SOUND_VERSION = "26.3"
+SOUND_MIRRORS = [
+    "https://cdn.jsdelivr.net/gh/InventivetalentDev/minecraft-assets@%s/assets/minecraft/sounds/",
+    "https://fastly.jsdelivr.net/gh/InventivetalentDev/minecraft-assets@%s/assets/minecraft/sounds/",
+]
+CACHE_DIR = os.path.join(ROOT, ".cache")
 
 # 外壳里要清洗掉的旧品牌名（TinyMC 是上游品牌，YYMC 更早）
 NAME_RE = re.compile(r"[Tt][Ii][Nn][Yy][Mm][Cc]|YYMC|yymc")
@@ -89,12 +100,19 @@ def rebrand(text):
 
 
 def read_page(args):
-    """返回 (来源说明, 整页 HTML 文本)。"""
+    """返回 (来源说明, 整页 HTML 文本)。优先用缓存里的原始外壳，保证每次构建起点一致。"""
     if args.page:
         raw = open(args.page, "rb").read()
         if raw[:2] == b"\x1f\x8b":
             raw = gzip.decompress(raw)
         return args.page, raw.decode("utf-8")
+
+    pristine = os.path.join(CACHE_DIR, "shell_page.bin")
+    if not args.download and os.path.isfile(pristine):
+        raw = open(pristine, "rb").read()
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        return pristine, raw.decode("utf-8")
 
     if not args.download:
         for path in (PKG_PAYLOAD, OUT, CACHE):
@@ -127,11 +145,99 @@ def read_page(args):
                 raw = data
             if raw[:2] == b"\x1f\x8b":
                 raw = gzip.decompress(raw)
-            return url, raw.decode("utf-8")
+            text = raw.decode("utf-8")
+            # 存一份原始外壳，后续构建都从它出发（避免"用自己上次的产物当外壳"导致漂移）
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            with open(pristine, "wb") as f:
+                f.write(gzip.compress(raw, compresslevel=6))
+            return url, text
         except Exception as exc:  # noqa: BLE001
             last = exc
             log("  失败：%s" % exc)
     sys.exit("拿不到外壳页面（最后一次错误：%s）" % last)
+
+
+def get_json(url, proxy=None, timeout=180):
+    handlers = []
+    if proxy:
+        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    opener = urllib.request.build_opener(*handlers)
+    req = urllib.request.Request(url, headers={"User-Agent": "OpusMC-build/1.0"})
+    with opener.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def load_asset_index(version, proxy):
+    """Mojang 官方资源索引（缓存到 .cache/，内容哈希永远不变，只需下这一次）。"""
+    path = os.path.join(CACHE_DIR, "asset_index_%s.json" % version)
+    if os.path.isfile(path):
+        return json.load(open(path, encoding="utf-8"))
+    log("取资源索引：Minecraft %s ..." % version)
+    manifest = get_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", proxy)
+    url = next((v["url"] for v in manifest["versions"] if v["id"] == version), None)
+    if not url:
+        sys.exit("版本清单里没有 %s" % version)
+    meta = get_json(url, proxy)
+    index = get_json(meta["assetIndex"]["url"], proxy)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    json.dump(index, open(path, "w", encoding="utf-8"))
+    return index
+
+
+def thin_sounds(page, args):
+    """把 49MB 的内联音效 base64 换成「事件表 + 资源镜像地址」。
+
+    页面里只剩下事件表（约 350KB），每个音效第一次播放时才从镜像下载，
+    所以首屏要拉的整页从 ~97MB 掉到 ~48MB。
+    """
+    i = page.find("/* 内联音效包")
+    if i < 0:
+        log("页面里没有内联音效块，跳过（已经瘦过了？）")
+        return page
+    st = page.rfind("<script", 0, i)
+    en = page.find("</script>", i) + len("</script>")
+    if st < 0 or en <= st:
+        sys.exit("内联音效块边界找不到")
+
+    block = page[st:en]
+    a = block.find("window.SOUND_EVENTS = ")
+    b = block.find("\nwindow.SOUNDS = ", a)
+    if a < 0 or b < 0:
+        sys.exit("内联音效块结构变了：找不到 SOUND_EVENTS / SOUNDS")
+    a += len("window.SOUND_EVENTS = ")
+    events = json.loads(block[a:b].strip().rstrip(";"))
+    names = sorted({s["name"] for lst in events.values() for s in lst})
+
+    have = set()
+    try:
+        index = load_asset_index(args.sound_version, args.proxy)
+        for k in index["objects"]:
+            if k.startswith("minecraft/sounds/") and k.endswith(".ogg"):
+                have.add(k[len("minecraft/sounds/"):-4])
+    except Exception as exc:  # noqa: BLE001
+        log("  取不到资源索引（%s），跳过可用性检查" % exc)
+        have = set(names)
+    missing = [n for n in names if n not in have]
+
+    bases = [m % args.sound_version for m in SOUND_MIRRORS]
+    slim = (
+        "<script>\n"
+        "/* 音效直连资源镜像：只留事件表，每个音效首次播放时才下载（构建时生成）\n"
+        "   官方 resources.download.minecraft.net 无 CORS 头，故用 jsDelivr 上的同字节镜像 */\n"
+        "window.SOUND_BASES = %s;\n"
+        "window.SOUND_EVENTS = %s;\n"
+        "window.SOUNDS = { events: window.SOUND_EVENTS, files: null };\n"
+        "</script>" % (
+            json.dumps(bases, separators=(",", ":")),
+            json.dumps(events, separators=(",", ":"), ensure_ascii=False),
+        )
+    )
+    log("音效瘦身：%d 个事件 / %d 个文件，镜像可用 %d 个，缺 %d 个（缺的与原包一样是静音）" % (
+        len(events), len(names), len(names) - len(missing), len(missing)))
+    if missing:
+        log("  缺的样例：%s" % ", ".join(missing[:5]))
+    log("  内联块 %.1f MB → %.2f MB" % ((en - st) / 1048576, len(slim.encode()) / 1048576))
+    return page[:st] + slim + page[en:]
 
 
 def build(page):
@@ -176,6 +282,9 @@ def main():
     ap.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"),
                     help="下载外壳用的代理，默认取 HTTPS_PROXY 环境变量")
     ap.add_argument("--out", default=OUT, help="输出的 payload.bin 路径")
+    ap.add_argument("--sounds", choices=("cdn", "inline"), default="cdn",
+                    help="cdn=音效运行时直连资源镜像（包小、首屏快）；inline=照旧把 4299 个音效内联进整页")
+    ap.add_argument("--sound-version", default=SOUND_VERSION, help="音效对应的游戏版本，默认 %s" % SOUND_VERSION)
     args = ap.parse_args()
 
     src, page = read_page(args)
@@ -183,6 +292,9 @@ def main():
 
     page, n, skipped = rebrand(page)
     log("外壳品牌统一为 OpusMC：%d 处（跳过 base64 段 %d 处）" % (n, skipped))
+
+    if args.sounds == "cdn":
+        page = thin_sounds(page, args)
 
     new_page, misc_used = build(page)
     if misc_used != EXPECT_MISC:

@@ -351,7 +351,9 @@ def main():
         if ip:
             log("  局域网: http://%s:%d/  （手机等设备可访问）" % (ip, port))
     log("  目录: %s" % os.path.relpath(SERVE_DIR, ROOT))
-    log("  首次加载约 46 MB，慢一点是正常的")
+    payload_path = os.path.join(SERVE_DIR, "payload.bin")
+    if os.path.isfile(payload_path):
+        log("  首次加载约 %.0f MB（音效按需从资源镜像下载）" % (os.path.getsize(payload_path) / 1048576))
     log("  Ctrl+C 停止")
     log("=" * 50)
 

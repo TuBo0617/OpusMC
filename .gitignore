@@ -12,3 +12,6 @@ pages-dist/
 
 # WorkBuddy 工作区数据（不属于项目）
 .workbuddy/
+
+# 构建缓存（资源索引等）
+.cache/
