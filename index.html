@@ -184,6 +184,8 @@
 <div id="rotate"><div class="phone"></div><p>请把手机横过来：OpusMC 是横屏游戏</p></div>
 <div class="foot">非官方 Minecraft 粉丝作品</div>
 <noscript>需要启用 JavaScript 才能加载 OpusMC。</noscript>
+<!-- 构建生成：包体在 CDN 上的地址（不存在时自动退回同源 payload.bin） -->
+<script src="payload.src.js"></script>
 <script>
 (function () {
   'use strict';
@@ -246,6 +248,62 @@
     return out;
   }
 
+  // 包体地址：构建时生成的 payload.src.js 会给出 CDN（jsDelivr）上的带哈希地址，
+  // 取不到就退回同源的 payload.bin。GitHub Pages 在国内常常只有几十 KB/s，
+  // 而 jsDelivr 上的同一个文件能到几 MB/s，所以优先走它。
+  var SOURCES = (function () {
+    var s = window.PAYLOAD_SRC;
+    if (s && s.urls && s.urls.length) return s.urls.slice();
+    return ['payload.bin'];
+  })();
+
+  // 一个地址下载到底；超过 STALL 毫秒没有任何新字节就放弃，换下一个地址
+  var STALL = window.PAYLOAD_STALL_MS || 12000;
+
+  function fetchPayload(url, onProgress) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null;
+    function arm(ms) {
+      if (!ctl) return;
+      clearTimeout(timer);
+      timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms);
+    }
+    arm(STALL * 1.5);
+    var opts = { cache: 'default' };
+    if (ctl) opts.signal = ctl.signal;
+    return fetch(url, opts).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var total = Number(res.headers.get('Content-Length')) || 0;
+      var parts = [], got = 0;
+      if (res.body && res.body.getReader) {
+        var reader = res.body.getReader();
+        function pump() {
+          arm(STALL);
+          return reader.read().then(function (step) {
+            if (step.done) return join(parts);
+            parts.push(step.value);
+            got += step.value.length;
+            onProgress(got, total);
+            return pump();
+          });
+        }
+        return pump();
+      }
+      return res.arrayBuffer().then(function (ab) {
+        parts.push(new Uint8Array(ab));
+        got = ab.byteLength;
+        onProgress(got, total);
+        return join(parts);
+      });
+    }).then(function (buf) {
+      clearTimeout(timer);
+      return buf;
+    }, function (e) {
+      clearTimeout(timer);
+      throw e;
+    });
+  }
+
   // 进 Toy 容器时直接请求横屏 + 沉浸（和游戏里 mobile.js 做的一样），失败不影响加载
   try {
     if (window.toy && toy.setContainerMode) {
@@ -259,31 +317,26 @@
       return;
     }
     try {
-      setPhase('正在下载资源');
-      var res = await fetch('payload.bin', { cache: 'no-store' });
-      if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
-      var total = Number(res.headers.get('Content-Length')) || 0;
-      var parts = [], got = 0;
-
-      if (res.body && res.body.getReader) {
-        var reader = res.body.getReader();
-        while (true) {
-          var step = await reader.read();
-          if (step.done) break;
-          parts.push(step.value);
-          got += step.value.length;
-          var p = total ? (got / total) * 68 : Math.min(58, 10 + Math.log(1 + got / 1048576) * 11);
-          setPct(p);
-          setPhase('正在下载资源 · ' + kb(got) + (total ? ' / ' + kb(total) : ''));
+      var buf = null, lastErr = null;
+      for (var si = 0; si < SOURCES.length; si++) {
+        setPhase(si === 0 ? '正在下载资源' : '换一个下载源…');
+        try {
+          buf = await fetchPayload(SOURCES[si], function (got, total) {
+            var p = total ? (got / total) * 68 : Math.min(58, 10 + Math.log(1 + got / 1048576) * 11);
+            setPct(p);
+            setPhase('正在下载资源 · ' + kb(got) + (total ? ' / ' + kb(total) : ''));
+          });
+          if (buf && buf.length > 2) { lastErr = null; break; }
+          lastErr = new Error('下载内容为空');
+          buf = null;
+        } catch (e) {
+          lastErr = e;
+          buf = null;
         }
-      } else {
-        var ab = await res.arrayBuffer();
-        parts.push(new Uint8Array(ab));
-        got = ab.byteLength;
       }
+      if (!buf) throw new Error('资源下载失败（' + (lastErr && lastErr.message ? lastErr.message : '未知错误') + '）');
 
-      var buf = join(parts);
-      parts = null;
+      setPct(68);
 
       if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
         setPhase('正在解压资源…');

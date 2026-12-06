@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -30,6 +30,12 @@ jobs:
         run: |
           python3 tools/rebuild_from_release.py --download
           python3 pack_for_toy.py
+
+      # 把包体推到 dist 分支：加载器从 jsDelivr 读它（GitHub Pages 在国内太慢）
+      - name: Publish payload to dist (jsDelivr)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/publish_dist.py
 
       # 组装 pages-dist/：加载器 + payload.bin
       - name: Prepare Pages site

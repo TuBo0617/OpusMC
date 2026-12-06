@@ -76,19 +76,26 @@ node server.js          # 默认监听 127.0.0.1:8780
 | --- | --- | --- |
 | `python3 tools/rebuild_from_release.py` | `payload.bin` | 用 Release 整页当外壳重建整页，`src/` 改动后跑这个 |
 | `python3 build_payload.py` | `payload.bin`、`toy_pkg/`、`toy_pkg.zip` | 上游原始构建入口，需要 `payload.original.bin` 外壳 |
-| `python3 pack_for_toy.py` | `payload_pkg.zip` | 上传 B站 Toy、部署 GitHub Pages |
+| `python3 pack_for_toy.py` | `payload_pkg.zip`、`payload.src.js` | 上传 B站 Toy、部署 GitHub Pages |
+| `python3 tools/publish_dist.py` | `dist` 分支 | 把包体推到 jsDelivr 能读的分支（CI 自动做） |
 | `python3 pages/prepare.py` | `pages-dist/` | 组装 Pages 站点（自动先构建） |
 
 构建流程：
 
-1. `build_payload.py` 以 `payload.original.bin` 为外壳模板，把 `src/js/*.js`、`src/misc/*.js`
+1. `tools/rebuild_from_release.py` 以 Release 的整页为外壳，把 `src/js/*.js`、`src/misc/*.js`
    按页面里的分段标记塞回去，统一品牌名为 OpusMC，再生成 `payload.bin`；
-2. 同一次构建会把音效内联成一个脚本块插进页面（`soundpack/sfx/**` + `soundpack/sounds.json`，
-   共 1728 个事件、4299 个音频文件），整页因此从约 48 MB 增长到约 97 MB；
-3. `pack_for_toy.py` 把 `index.html` 加载器与 `payload.bin` 打成一个 zip；
-4. `pages/prepare.py` 把同一份 zip 解到 `pages-dist/`，供 GitHub Actions 发布。
+2. 同时把音效内联块换成「事件表 + 镜像地址」，运行时按需下载（见上文），整页约 48 MB、`payload.bin` 约 13 MB；
+3. `pack_for_toy.py` 把 `index.html` 加载器与 `payload.bin` 打成一个 zip，并生成 `payload.src.js`
+   （包体在 CDN 上的带哈希地址 + 同源兜底）；
+4. `tools/publish_dist.py` 把 `payload.bin` 以 `payload.<哈希>.bin` 推到 `dist` 分支；
+5. `pages/prepare.py` 把同一份 zip 解到 `pages-dist/`，供 GitHub Actions 发布。
 
-GitHub Actions（`.github/workflows/pages.yml`）在每次推送到 `main` 时自动构建并发布 Pages。
+**为什么加载器要读 `dist` 分支**：GitHub Pages 在国内实测只有 30–60 KB/s，14 MB 要下十几分钟；
+同一个文件放 jsDelivr（`https://fastly.jsdelivr.net/gh/TuBo0617/OpusMC@dist/payload.<哈希>.bin`）
+能到 3–4 MB/s。加载器按 `payload.src.js` 里的地址依次尝试，全部失败才退回同源 `payload.bin`。
+文件按内容哈希命名，所以 CDN 和浏览器都能长期缓存，构建出新包地址自动变化，不会读到旧包。
+
+GitHub Actions（`.github/workflows/pages.yml`）在每次推送到 `main` 时自动构建、推 `dist`、发布 Pages。
 
 ## 目录
 

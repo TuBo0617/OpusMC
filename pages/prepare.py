@@ -45,6 +45,9 @@ def main():
             if name.startswith("js/") and not name.endswith("/"):
                 os.makedirs(os.path.join(OUT, os.path.dirname(name)), exist_ok=True)
                 open(os.path.join(OUT, name), "wb").write(z.read(name))
+        # 包体在 CDN 上的地址（没有它加载器就只用同源 payload.bin）
+        if "payload.src.js" in z.namelist():
+            open(os.path.join(OUT, "payload.src.js"), "wb").write(z.read("payload.src.js"))
 
     page = gzip.decompress(payload)
     print("站点文件：index.html %.1f KB，payload.bin %.1f MB（解压后整页 %.1f MB）" % (

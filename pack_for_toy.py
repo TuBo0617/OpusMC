@@ -13,6 +13,8 @@ Toy 平台要求解压后每个文件都 ≤ 1 MB：payload.bin 是 gzip 过的�
 用法：python3 pack_for_toy.py [--check]
 """
 import gzip
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -24,6 +26,14 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, "payload_pkg")
 ZIP = os.path.join(BASE, "payload_pkg.zip")
 
+# 包体在 CDN（jsDelivr 直读 GitHub 仓库）上的位置。GitHub Pages 在国内实测只有几十 KB/s，
+# 同一个文件放到 jsDelivr 能到几 MB/s，所以加载器优先走 CDN，失败再退回同源 payload.bin。
+# dist 分支由 .github/workflows/pages.yml 每次构建后强制推送（只放一个带哈希的 payload）。
+DIST_REPO = os.environ.get("OPUSMC_DIST_REPO", "TuBo0617/OpusMC")
+DIST_BRANCH = os.environ.get("OPUSMC_DIST_BRANCH", "dist")
+# 注意顺序：fastly 节点在国内明显更快，cdn 节点做兜底
+DIST_HOSTS = ["https://fastly.jsdelivr.net", "https://cdn.jsdelivr.net"]
+
 # 只保留 JS 占位：平台审核会把 .webp 当图片检查（0 字节的 emoji.webp 被判“图片超过大小限制”），
 # 所以不再提供 js/emoji.webp，游戏取不到它时自己改用系统 emoji。
 PLACEHOLDERS = {
@@ -31,6 +41,26 @@ PLACEHOLDERS = {
     "js/vstates_data.js": "/* Toy: no vanilla block states */\nwindow.VSTATES = window.VSTATES || {};\n",
     "js/sound_events.js": "/* Toy: no sound events */\n",
 }
+
+
+def payload_source(raw):
+    """生成 payload.src.js：CDN 上的带哈希地址 + 同源兜底。
+
+    文件按内容哈希命名，所以 CDN 和浏览器都可以长期缓存，构建出新包时地址自然变化。
+    """
+    ver = hashlib.sha256(raw).hexdigest()[:8]
+    name = "payload.%s.bin" % ver
+    urls = ["%s/gh/%s@%s/%s" % (h, DIST_REPO, DIST_BRANCH, name) for h in DIST_HOSTS]
+    urls.append("payload.bin")
+    lines = ",\n".join("    " + json.dumps(u) for u in urls)
+    body = (
+        "/* 构建生成：包体地址，按快慢排序，第一个失败自动换下一个 */\n"
+        "window.PAYLOAD_SRC = {\n"
+        "  ver: %s,\n"
+        "  file: %s,\n"
+        "  urls: [\n%s\n  ]\n};\n" % (json.dumps(ver), json.dumps(name), lines)
+    )
+    return body, ver
 
 
 def check_loader(html):
@@ -68,6 +98,10 @@ def main():
     with open(os.path.join(OUT, "index.html"), "w", encoding="utf-8") as f:
         f.write(idx)
     shutil.copyfile(os.path.join(BASE, "payload.bin"), os.path.join(OUT, "payload.bin"))
+    src_js, ver = payload_source(raw)
+    with open(os.path.join(OUT, "payload.src.js"), "w", encoding="utf-8") as f:
+        f.write(src_js)
+    print(f"包体地址: payload.{ver}.bin（{' + '.join(h for h in DIST_HOSTS)}），兜底 payload.bin")
     for name, data in PLACEHOLDERS.items():
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             f.write(data)
