@@ -257,50 +257,120 @@
     return ['payload.bin'];
   })();
 
-  // 一个地址下载到底；超过 STALL 毫秒没有任何新字节就放弃，换下一个地址
+  // 下载策略：先探 1 字节，拿到总长度；支持 Range 就并行分段拉
+  // （单连接在国内常被限速到几十 KB/s，8 段并行实测能到 6 倍），不支持就单流。
+  // 任何一段超过 STALL 毫秒没有新字节就判定这个源失效，换下一个地址。
   var STALL = window.PAYLOAD_STALL_MS || 12000;
+  var PARTS = window.PAYLOAD_PARTS || 8;
+  var CHUNK_MIN = 1048576;
 
-  function fetchPayload(url, onProgress) {
+  function abortPair() {
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = null;
-    function arm(ms) {
-      if (!ctl) return;
-      clearTimeout(timer);
-      timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms);
-    }
-    arm(STALL * 1.5);
-    var opts = { cache: 'default' };
-    if (ctl) opts.signal = ctl.signal;
-    return fetch(url, opts).then(function (res) {
+    return {
+      ctl: ctl,
+      arm: function (ms) {
+        if (!ctl) return;
+        clearTimeout(timer);
+        timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms);
+      },
+      stop: function () { clearTimeout(timer); },
+      opts: function (extra) {
+        var o = extra || {};
+        o.cache = 'default';
+        if (ctl) o.signal = ctl.signal;
+        return o;
+      }
+    };
+  }
+
+  // 拉一个字节区间，直接写进 out（从 start 开始）
+  function getChunk(url, start, end, out, onBytes) {
+    var w = abortPair();
+    w.arm(STALL * 1.5);
+    return fetch(url, w.opts({ headers: { Range: 'bytes=' + start + '-' + end } })).then(function (res) {
+      if (res.status !== 206 || !res.body || !res.body.getReader) throw new Error('HTTP ' + res.status);
+      var reader = res.body.getReader(), off = start;
+      function pump() {
+        w.arm(STALL);
+        return reader.read().then(function (step) {
+          if (step.done) return;
+          out.set(step.value, off);
+          off += step.value.length;
+          onBytes(step.value.length);
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function () { w.stop(); }, function (e) { w.stop(); throw e; });
+  }
+
+  // 单流下载（源不支持 Range 时用）
+  function downloadStream(url, onProgress) {
+    var w = abortPair();
+    w.arm(STALL * 1.5);
+    return fetch(url, w.opts()).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var total = Number(res.headers.get('Content-Length')) || 0;
-      var parts = [], got = 0;
-      if (res.body && res.body.getReader) {
-        var reader = res.body.getReader();
-        function pump() {
-          arm(STALL);
-          return reader.read().then(function (step) {
-            if (step.done) return join(parts);
-            parts.push(step.value);
-            got += step.value.length;
-            onProgress(got, total);
-            return pump();
-          });
-        }
-        return pump();
+      if (!res.body || !res.body.getReader) {
+        return res.arrayBuffer().then(function (ab) {
+          onProgress(ab.byteLength, ab.byteLength);
+          return new Uint8Array(ab);
+        });
       }
-      return res.arrayBuffer().then(function (ab) {
-        parts.push(new Uint8Array(ab));
-        got = ab.byteLength;
-        onProgress(got, total);
-        return join(parts);
+      var reader = res.body.getReader(), parts = [], got = 0;
+      function pump() {
+        w.arm(STALL);
+        return reader.read().then(function (step) {
+          if (step.done) return join(parts);
+          parts.push(step.value);
+          got += step.value.length;
+          onProgress(got, total);
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function (buf) { w.stop(); return buf; }, function (e) { w.stop(); throw e; });
+  }
+
+  function downloadChunks(url, total, onProgress) {
+    var n = Math.min(PARTS, Math.max(2, Math.floor(total / CHUNK_MIN)));
+    var out = new Uint8Array(total);
+    var size = Math.ceil(total / n);
+    var got = 0, per = [], tries = [];
+    for (var i = 0; i < n; i++) { per.push(0); tries.push(0); }
+    function counter(i) {
+      return function (k) { per[i] += k; got += k; onProgress(got, total); };
+    }
+    function start(i) {
+      var s = i * size, e = Math.min(total - 1, s + size - 1);
+      return getChunk(url, s, e, out, counter(i)).catch(function (err) {
+        if (tries[i]++) throw err;
+        got -= per[i];          // 重试要把这一段已计入的字节减回去
+        per[i] = 0;
+        return start(i);
       });
-    }).then(function (buf) {
-      clearTimeout(timer);
-      return buf;
-    }, function (e) {
-      clearTimeout(timer);
-      throw e;
+    }
+    var jobs = [];
+    for (var j = 0; j < n; j++) jobs.push(start(j));
+    return Promise.all(jobs).then(function () {
+      if (got !== total) throw new Error('下载不完整（' + got + '/' + total + '）');
+      return out;
+    });
+  }
+
+  function fetchPayload(url, onProgress) {
+    return fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, cache: 'default' }).then(function (res) {
+      var total = 0, ranged = false;
+      if (res.status === 206) {
+        var m = /\/(\d+)\s*$/.exec(res.headers.get('Content-Range') || '');
+        if (m) { total = Number(m[1]); ranged = true; }
+      }
+      try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
+      if (ranged && total > CHUNK_MIN * 2) return downloadChunks(url, total, onProgress);
+      return downloadStream(url, onProgress);
+    }, function () {
+      return downloadStream(url, onProgress);
     });
   }
 

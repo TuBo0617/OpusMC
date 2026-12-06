@@ -90,10 +90,14 @@ node server.js          # 默认监听 127.0.0.1:8780
 4. `tools/publish_dist.py` 把 `payload.bin` 以 `payload.<哈希>.bin` 推到 `dist` 分支；
 5. `pages/prepare.py` 把同一份 zip 解到 `pages-dist/`，供 GitHub Actions 发布。
 
-**为什么加载器要读 `dist` 分支**：GitHub Pages 在国内实测只有 30–60 KB/s，14 MB 要下十几分钟；
-同一个文件放 jsDelivr（`https://fastly.jsdelivr.net/gh/TuBo0617/OpusMC@dist/payload.<哈希>.bin`）
-能到 3–4 MB/s。加载器按 `payload.src.js` 里的地址依次尝试，全部失败才退回同源 `payload.bin`。
-文件按内容哈希命名，所以 CDN 和浏览器都能长期缓存，构建出新包地址自动变化，不会读到旧包。
+**为什么加载器要读 `dist` 分支**：GitHub Pages 在国内实测只有 30–60 KB/s，而且单连接常被限速；
+jsDelivr 上的同一个文件快的时候能到 3–7 MB/s（慢的时候也会掉到几十 KB/s），多一个源总比少一个好。
+加载器按 `payload.src.js` 里的地址依次尝试，全部失败才退回同源 `payload.bin`。
+文件按内容哈希命名、地址里带提交 SHA（分支名会被 jsDelivr 缓存成旧提交，新文件一律 404），
+所以 CDN 和浏览器都能长期缓存，构建出新包地址自动变化，不会读到旧包。
+
+另外加载器会先探 1 字节拿总长度，服务端支持 `Range` 就 **8 段并行下载**
+（实测 github.io 单连接 46 KB/s、8 段并行合计 309 KB/s，约 6.7 倍），不支持才退回单流。
 
 GitHub Actions（`.github/workflows/pages.yml`）在每次推送到 `main` 时自动构建、推 `dist`、发布 Pages。
 

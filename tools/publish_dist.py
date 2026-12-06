@@ -24,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAYLOAD = os.path.join(ROOT, "payload.bin")
 DIST_REPO = os.environ.get("OPUSMC_DIST_REPO", "TuBo0617/OpusMC")
 DIST_BRANCH = os.environ.get("OPUSMC_DIST_BRANCH", "dist")
+DIST_SHA_FILE = ".dist-sha"
 
 
 def run(cmd, cwd, env=None):
@@ -71,10 +72,16 @@ def main():
              "commit", "-q", "-m", "dist: payload %s" % ver], work)
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         run(["git", "push", "-f", "origin", DIST_BRANCH], work, env=env)
-        print("已推送到 %s 的 %s 分支" % (DIST_REPO, DIST_BRANCH))
-        print("CDN 地址（冷缓存时第一次会是多久，之后就快了）：")
+        sha = run(["git", "rev-parse", "HEAD"], work).strip()
+        # 供 pack_for_toy.py 生成地址用：分支名会被 jsDelivr 缓存住（旧分支名指向旧提交，
+        # 新文件一律 404），所以地址里必须带不可变的提交 SHA。
+        with open(os.path.join(ROOT, DIST_SHA_FILE), "w", encoding="utf-8") as f:
+            f.write(sha + "\n")
+        print("已推送到 %s 的 %s 分支（%s）" % (DIST_REPO, DIST_BRANCH, sha[:10]))
+        print("提交 SHA 写入 %s" % DIST_SHA_FILE)
+        print("CDN 地址（冷缓存时第一次会慢，之后很快）：")
         for host in ("https://fastly.jsdelivr.net", "https://cdn.jsdelivr.net"):
-            print("  %s/gh/%s@%s/%s" % (host, DIST_REPO, DIST_BRANCH, name))
+            print("  %s/gh/%s@%s/%s" % (host, DIST_REPO, sha, name))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

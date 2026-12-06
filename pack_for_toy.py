@@ -47,10 +47,18 @@ def payload_source(raw):
     """生成 payload.src.js：CDN 上的带哈希地址 + 同源兜底。
 
     文件按内容哈希命名，所以 CDN 和浏览器都可以长期缓存，构建出新包时地址自然变化。
+    引用必须用提交 SHA（.dist-sha，由 tools/publish_dist.py 写入）：jsDelivr 会把分支名
+    缓存成旧提交，用 @dist 访问新文件会 404。没有 SHA 时退回分支名（本地调试够用）。
     """
     ver = hashlib.sha256(raw).hexdigest()[:8]
     name = "payload.%s.bin" % ver
-    urls = ["%s/gh/%s@%s/%s" % (h, DIST_REPO, DIST_BRANCH, name) for h in DIST_HOSTS]
+    ref = DIST_BRANCH
+    sha_file = os.path.join(BASE, ".dist-sha")
+    if os.path.isfile(sha_file):
+        sha = open(sha_file, encoding="utf-8").read().strip()
+        if len(sha) >= 7:
+            ref = sha
+    urls = ["%s/gh/%s@%s/%s" % (h, DIST_REPO, ref, name) for h in DIST_HOSTS]
     urls.append("payload.bin")
     lines = ",\n".join("    " + json.dumps(u) for u in urls)
     body = (
