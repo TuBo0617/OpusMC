@@ -2,7 +2,7 @@
 
 网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、支持本地房间联机（房主设备提供世界，服务器只做信令）。
 
-- 在线试玩：<https://auroragamesstudio.github.io/OpusMC/>（首次加载约 46 MB，稍等）
+- 在线试玩：<https://tubo0617.github.io/OpusMC/>（首次加载约 46 MB，稍等）
 - B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
 
 ## 怎么玩
@@ -12,15 +12,21 @@
 **本地运行**（改了源码想看效果、或不想走线上）：
 
 ```bash
-# 1. 构建（生成 payload.bin 与上传包）
-python3 build_payload.py
-python3 pack_for_toy.py
+# 一键：取整页外壳 → 重建 payload.bin → 打包 → 起本地服务 → 开浏览器
+python3 start.py          # Windows 也可以直接双击 start.bat
+```
 
-# 2. 起一个本地静态服务（不能用 file:// 直接双击，浏览器会禁 fetch 和 Worker）
+只想重新构建、自己起服务：
+
+```bash
+python3 tools/rebuild_from_release.py   # 重建 payload.bin（约 15 秒）
+python3 pack_for_toy.py                 # 打包成 payload_pkg/
 cd payload_pkg && python3 -m http.server 8000
 ```
 
-然后浏览器访问 <http://127.0.0.1:8000/>。
+> 说明：官方 `build_payload.py` 需要上游已删除的 `payload.original.bin`（原始外壳）才能跑，
+> 干净 clone 里没有它。`tools/rebuild_from_release.py` 改为把 Release 里构建好的整页当作外壳，
+> 只替换 `src/` 对应的 104 个源码段，产出等价，且不重新打包 4000+ 个音效文件。
 
 **上传到 B站 Toy 平台**：把 `pack_for_toy.py` 产出的 `payload_pkg.zip` 直接上传发布即可。
 包内是 `index.html`（加载器）、`payload.bin`（整页）和几个占位 JS，不含图片文件。
@@ -63,7 +69,8 @@ node server.js          # 默认监听 127.0.0.1:8780
 
 | 命令 | 产物 | 用途 |
 | --- | --- | --- |
-| `python3 build_payload.py` | `payload.bin`、`toy_pkg/`、`toy_pkg.zip` | 整页打包，`src/` 改动后必须重跑 |
+| `python3 tools/rebuild_from_release.py` | `payload.bin` | 用 Release 整页当外壳重建整页，`src/` 改动后跑这个 |
+| `python3 build_payload.py` | `payload.bin`、`toy_pkg/`、`toy_pkg.zip` | 上游原始构建入口，需要 `payload.original.bin` 外壳 |
 | `python3 pack_for_toy.py` | `payload_pkg.zip` | 上传 B站 Toy、部署 GitHub Pages |
 | `python3 pages/prepare.py` | `pages-dist/` | 组装 Pages 站点（自动先构建） |
 

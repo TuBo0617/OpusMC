@@ -26,7 +26,7 @@ def main():
     if not os.path.isfile(pkg):
         # 仓库里不放构建产物：先按顺序构建
         import subprocess
-        for cmd in (["python3", os.path.join(ROOT, "build_payload.py")],
+        for cmd in (["python3", os.path.join(ROOT, "tools", "rebuild_from_release.py")],
                     ["python3", os.path.join(ROOT, "pack_for_toy.py")]):
             print("+", " ".join(cmd))
             subprocess.run(cmd, cwd=ROOT, check=True)

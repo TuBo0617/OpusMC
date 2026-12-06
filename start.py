@@ -222,18 +222,33 @@ def extract_pkg():
 
 
 def ensure_pkg(args):
-    """决定要托管哪个目录，必要时下载 + 解压 + 改品牌。"""
+    """确保 payload_pkg/ 就位：本地构建产物优先，其次 Release 包，必要时改品牌。"""
     if args.refetch:
         if os.path.isdir(PKG_DIR):
             shutil.rmtree(PKG_DIR, ignore_errors=True)
         if os.path.exists(PKG_ZIP):
             os.remove(PKG_ZIP)
 
-    if os.path.isfile(LOCAL_PAYLOAD):
-        log("使用本地构建产物：payload.bin（仓库根目录）")
-        return ROOT
+    pkg_payload = os.path.join(PKG_DIR, "payload.bin")
 
-    if not os.path.isfile(os.path.join(PKG_DIR, "payload.bin")):
+    # 1) 本地有自己构建的整页（tools/rebuild_from_release.py 的产物）→ 打包成 payload_pkg
+    if os.path.isfile(LOCAL_PAYLOAD):
+        stale = (not os.path.isfile(pkg_payload)) or \
+                os.path.getmtime(LOCAL_PAYLOAD) > os.path.getmtime(pkg_payload)
+        if stale:
+            log("发现本地 payload.bin，重新打包 payload_pkg/ ...")
+            import subprocess
+
+            rc = subprocess.run([sys.executable, os.path.join(ROOT, "pack_for_toy.py")], cwd=ROOT).returncode
+            if rc != 0:
+                raise SystemExit("打包失败，payload.bin 可能不完整；先跑 python tools/rebuild_from_release.py")
+            if not args.keep_brand:
+                with open(MARKER, "w", encoding="utf-8") as f:
+                    f.write(REBRAND_TAG + "\n")
+        return PKG_DIR
+
+    # 2) 没有本地产物 → 用 Release 包
+    if not os.path.isfile(pkg_payload):
         log("本地没有游戏包，开始获取 payload_pkg.zip ...")
         fetch_pkg(args.proxy)
         extract_pkg()

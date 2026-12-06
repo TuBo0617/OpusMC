@@ -24,10 +24,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      # 生成 payload_pkg.zip（含 index.html + payload.bin + 音效内联）
+      # 以 Release 的整页为外壳重建 payload.bin（官方 build_payload.py 需要上游已删除的
+      # payload.original.bin，干净 clone 跑不通，详见 tools/rebuild_from_release.py）
       - name: Build
         run: |
-          python3 build_payload.py
+          python3 tools/rebuild_from_release.py --download
           python3 pack_for_toy.py
 
       # 组装 pages-dist/：加载器 + payload.bin
