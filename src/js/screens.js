@@ -195,6 +195,15 @@ class TitleScreen extends MenuScreen {
       l = Math.floor(u.h / 4 + 48),
       g = this.game;
     this.widgets = [{
+      // 左上角：名字（也就是原来登录/账号按钮的位置）。单人游戏和联机都用它
+      x: 4,
+      y: 4,
+      w: Math.min(150, Font.width('名字：' + nameOf(g)) + 14),
+      h: 18,
+      label: () => '名字：' + nameOf(g),
+      tip: ['起个名字：进游戏、和朋友的联机里都用它'],
+      onClick: () => g.ui.open(new NameScreen(g, this))
+    }, {
       x: cx - 100,
       y: l,
       w: 200,
@@ -1024,7 +1033,7 @@ class OptionsScreen extends MenuScreen {
       h: 20,
       label: '联机…',
       enabled: false
-    }, sub(0, '皮肤自定义…', null), sub(1, '声音…', () => new OptionsListScreen(g, this, '声音选项', 'sound')), sub(2, '视频设置…', () => new OptionsListScreen(g, this, '视频设置', 'video')), sub(3, '控制…', () => new OptionsListScreen(g, this, '按键控制', 'controls')), sub(4, '语言…', null), sub(5, '聊天设置…', null), sub(6, '资源包…', null), sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')), sub(8, '遥测数据…', () => new TelemetryScreen(g, this)), sub(9, '制作人员名单与致谢…', () => creditsRoll(g, this)), {
+    }, sub(0, () => '名字：' + nameOf(g), () => new NameScreen(g, this)), sub(1, '声音…', () => new OptionsListScreen(g, this, '声音选项', 'sound')), sub(2, '视频设置…', () => new OptionsListScreen(g, this, '视频设置', 'video')), sub(3, '控制…', () => new OptionsListScreen(g, this, '按键控制', 'controls')), sub(4, '语言…', null), sub(5, '聊天设置…', null), sub(6, '资源包…', null), sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')), sub(8, '遥测数据…', () => new TelemetryScreen(g, this)), sub(9, '制作人员名单与致谢…', () => creditsRoll(g, this)), {
       x: cx - 100,
       y: u.h - 27,
       w: 200,
@@ -1718,7 +1727,7 @@ function runCommand(g, text) {
   const p = g.player,
     ui = g.ui;
   if (!text.startsWith('/')) {
-    ui.message('<玩家> ' + text);
+    ui.message('<' + nameOf(g) + '> ' + text);
     return;
   }
   // (vanilla's syntax and most commands: cmdrun.js; /locate and /tpdim still here)

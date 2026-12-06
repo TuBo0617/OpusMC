@@ -283,8 +283,13 @@ def build(page):
             misc_i += 1
         path = os.path.join(SRC, rel)
         if rel in DROPPED or not os.path.isfile(path):
-            # 源文件已删：整段（标记 + 内容 + </script>）一起丢掉
-            pieces.append(page[pos:m.start()])
+            # 源文件已删：整段（<script> + 标记 + 内容 + </script>）一起丢掉。
+            # 只丢到标记会把开头那个空的 <script> 留下，下一页的 <script> 就被它吞掉，
+            # 后面的整段脚本全部变成语法错误（2026-12-06: live.js 就是这么没跑的）。
+            open_tag = page.rfind("<script", pos, m.start())
+            if open_tag < 0:
+                sys.exit("%s：段前找不到 <script> 开标签" % name)
+            pieces.append(page[pos:open_tag])
             pos = end + len("</script>")
             dropped += 1
             log("丢弃已删除的段：%s" % name)

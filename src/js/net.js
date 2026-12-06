@@ -2517,6 +2517,81 @@ class FormScreen extends MenuScreen {
   }
 }
 const nameOnly = v => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+
+// ---- 名字：设置里填一次，单人游戏和联机都用它（替代原来「多人游戏」里每次都要填的那个框）----
+const playerName = v => String(v == null ? '' : v).replace(/[^\p{L}\p{N}_\- ]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+const randomName = () => 'Steve' + Math.floor(Math.random() * 900 + 100);
+function nameOf(g) {
+  const s = g.settings;
+  let n = playerName(s.netName);
+  if (!n) {
+    s.netName = n = randomName();
+    try {
+      g.saveSettings();
+    } catch (e) {}
+    return n;
+  }
+  if (s.netName !== n) {
+    s.netName = n;
+    try {
+      g.saveSettings();
+    } catch (e) {}
+  }
+  return n;
+}
+class NameScreen extends FormScreen {
+  constructor(game, parent) {
+    super(game, '名字', parent);
+    this.titleY = 20;
+    this.name = nameOf(game);
+  }
+  box() {
+    const u = this.game.ui;
+    return {
+      x: Math.floor(u.w / 2 - 100),
+      y: Math.floor(u.h / 2 - 30),
+      w: 200
+    };
+  }
+  layout() {
+    const b = this.box();
+    this.fields = {};
+    this.addField('name', b.x, b.y + 16, b.w, '你的名字（朋友在联机时看到它）', 16, playerName);
+    this.widgets = [{
+      x: b.x,
+      y: b.y + 48,
+      w: 98,
+      h: 20,
+      label: '确定',
+      gold: true,
+      onClick: () => this.submit()
+    }, {
+      x: b.x + 102,
+      y: b.y + 48,
+      w: 98,
+      h: 20,
+      label: '取消',
+      onClick: () => this.back()
+    }];
+    this.focus('name');
+  }
+  submit() {
+    const g = this.game,
+      n = playerName(this.name);
+    if (!n) {
+      this.say('名字不能是空的', true);
+      this.focus('name');
+      return;
+    }
+    g.settings.netName = n;
+    g.saveSettings();
+    this.back();
+  }
+  drawExtra(ui) {
+    Font.center(ui.ctx, '单人游戏、联机都用这个名字', ui.w / 2, this.box().y - 14, '#A0A0A0');
+    this.drawFields(ui);
+  }
+}
 const codeOnly = v => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 
 // 多人游戏: the public rooms (every room on the service is public: anyone may come in), joining one by its
@@ -2543,13 +2618,13 @@ class MultiplayerScreen extends FormScreen {
   constructor(game, parent) {
     super(game, '多人游戏', parent);
     const s = game.settings;
-    this.name = typeof Account !== 'undefined' && Account.loggedIn && Account.name || s.netName || 'Steve' + Math.floor(Math.random() * 900 + 100);
+    this.name = nameOf(game);
     this.code = RoomService.fromUrl() || '';
     this.list = null;
     this.page = 0;
     this.cap = null;
     if (!RoomService.base()) this.say(location.protocol === 'http:' ? '没有配置房间服务（js/netconfig.js）：可以用下面的“直接连接”' : '还没有配置联机服务器地址（js/netconfig.js）', true);
-    this.field = this.code ? 'name' : null;
+    this.field = null;
     this.load();
   }
   async load() {
@@ -2576,9 +2651,8 @@ class MultiplayerScreen extends FormScreen {
       n = this.rows(),
       list = this.list || [];
     this.fields = {};
-    // (logged in: the account's game name, changed in 选项 → 账号)
-    if (!(typeof Account !== 'undefined' && Account.loggedIn)) this.addField('name', cx - 152, 42, 148, '你的名字（英文、数字、下划线）', 16, nameOnly);else this.name = Account.name;
-    this.addField('code', cx + 4, 42, 98, '邀请码', 8, codeOnly);
+    // (名字在 选项 → 名字 里改一次，这里不再问)
+    this.addField('code', cx - 152, 42, 250, '邀请码', 8, codeOnly);
     const pages = Math.max(1, Math.ceil(list.length / n));
     this.page = clamp(this.page, 0, pages - 1);
     this.widgets = [{
@@ -2691,13 +2765,9 @@ class MultiplayerScreen extends FormScreen {
     if (this.field) this.focus(this.field);
   }
   okName() {
-    const n = typeof Account !== 'undefined' && Account.loggedIn && Account.name ? Account.name : nameOnly(this.name);
-    if (n.length < 1) {
-      this.say('先输入名字', true);
-      this.focus('name');
-      return null;
-    } // (one- and two-character Bilibili names too: the service takes 1-16, 2026-11-01)
-    const g = this.game;
+    // 名字来自设置（选项 → 名字），这里不再单独输入
+    const g = this.game,
+      n = nameOnly(nameOf(g)) || 'Steve';
     g.settings.netName = n;
     g.saveSettings();
     return n;

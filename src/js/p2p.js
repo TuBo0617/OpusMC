@@ -335,7 +335,7 @@ class LocalHost {
         t: 'host',
         code: this.code,
         token: Account.token || undefined,
-        name: Account.loggedIn && Account.name || this.g.settings.netName || 'Host'
+        name: nameOf(this.g)
       }));
       ws.onmessage = e => {
         let m;
@@ -1825,7 +1825,8 @@ class LocalRoomStatusScreen extends MenuScreen {
   };
 })();
 async function joinLocalRoom(g, code, parent) {
-  const name = Account.loggedIn && Account.name || nameOnly(g.settings.netName || '') || 'Steve' + Math.floor(Math.random() * 900 + 100);
+  // 名字来自设置（选项 → 名字），中文也可以用
+  const name = nameOf(g);
   g.ui.hideInput();
   g.ui.open(new LoadingScreen(g, '正在连接本地房间 ' + code + '…'));
   const G = new LocalGuest(g, code, name);
@@ -1848,18 +1849,18 @@ class LocalLobbyScreen extends FormScreen {
     this.note = '';
   }
   name() {
-    return nameOnly(this.game.settings.netName || '') || 'Steve' + Math.floor(Math.random() * 900 + 100);
+    // 名字统一来自设置（标题画面左上角 / 选项 → 名字），这里不再问
+    return nameOf(this.game);
   }
   layout() {
     const u = this.game.ui,
       cx = u.w / 2,
       g = this.game;
     this.fields = {};
-    this.addField('name', cx - 150, 44, 300, '你的名字（朋友会看到它）', 16, nameOnly);
-    this.addField('code', cx - 150, 92, 200, '邀请码（6–12 位英文字母或数字）', 12, v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12));
+    this.addField('code', cx - 150, 52, 200, '邀请码（6–12 位英文字母或数字）', 12, v => v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12));
     this.widgets = [{
       x: cx + 54,
-      y: 92,
+      y: 52,
       w: 96,
       h: 20,
       gold: true,
@@ -1868,7 +1869,7 @@ class LocalLobbyScreen extends FormScreen {
       onClick: () => this.join()
     }, {
       x: cx - 150,
-      y: 124,
+      y: 84,
       w: 148,
       h: 20,
       label: '开房间',
@@ -1876,7 +1877,7 @@ class LocalLobbyScreen extends FormScreen {
       onClick: () => this.host()
     }, {
       x: cx + 2,
-      y: 124,
+      y: 84,
       w: 148,
       h: 20,
       label: '把信令地址换成我的…',
@@ -1884,7 +1885,7 @@ class LocalLobbyScreen extends FormScreen {
       onClick: () => this.askSignal()
     }, {
       x: cx - 150,
-      y: 152,
+      y: 116,
       w: 300,
       h: 20,
       label: '返回',
@@ -1947,6 +1948,7 @@ class LocalLobbyScreen extends FormScreen {
     this.note = '';
     this.drawFields(ui);
     this.note = nt;
+    Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 172, '#A0A0A0');
     Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 186, '#A0A0A0');
     Font.center(c, fitText('当前信令：' + p2pBase(), ui.w - 8), cx, 200, '#808080');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 218, this.noteColor);

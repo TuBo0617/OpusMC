@@ -85,6 +85,26 @@ const Account = {
   draw() {}
 };
 
+// ---- 界面绘制用的公共函数（原来和账号界面一起在这个文件里，删账号时被一起删了，
+//      但 onboard / p2p / skins / social 还在用 drawCard，缺了它整块 UI 都画不出来）----
+// a rounded dark card with a gold or grey edge
+function drawCard(c, x, y, w, h, gold) {
+  c.fillStyle = 'rgba(0,0,0,0.55)';
+  c.fillRect(x, y, w, h);
+  c.strokeStyle = gold ? '#E8B830' : '#555555';
+  c.lineWidth = 1;
+  c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  if (gold) {
+    c.fillStyle = 'rgba(232,184,48,0.10)';
+    c.fillRect(x + 1, y + 1, w - 2, h - 2);
+  }
+}
+
+// ---- 进世界的门槛：不再有登录，直接放行 ----
+function singleGate(g, then) {
+  then();
+}
+
 // ---- 联机门槛：不再有登录，直接放行 ----
 async function onlineGate(g, then) {
   then();
