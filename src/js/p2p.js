@@ -1713,7 +1713,7 @@ class LocalRoomStatusScreen extends MenuScreen {
         gold: true,
         label: '复制邀请',
         onClick: async () => {
-          this.note = (await copyText(`来我的 TinyMC 本地房间玩：多人游戏 → 输入邀请码 ${H.code}`)) ? '已复制，发给朋友吧' : '复制失败：邀请码 ' + H.code;
+          this.note = (await copyText(`来我的 OpusMC 本地房间玩：多人游戏 → 输入邀请码 ${H.code}`)) ? '已复制，发给朋友吧' : '复制失败：邀请码 ' + H.code;
         }
       }, {
         x: cx - 50,

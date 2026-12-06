@@ -57,9 +57,9 @@ def main():
     if problems:
         sys.exit("\n".join(problems))
     print(f"index.html {len(idx.encode())/1024:.1f} KB，payload.bin {len(raw)/1048576:.2f} MB，解压后整页 {len(page)/1048576:.1f} MB")
-    if "<title>TinyMC</title>" not in page:
+    if "<title>OpusMC</title>" not in page:
         sys.exit("payload 里的页面标题不对")
-    if "tinymc-build" not in page:
+    if "opusmc-build" not in page:
         print("提示: payload 里没有构建号（旧包），仍然打包")
 
     if os.path.isdir(OUT):

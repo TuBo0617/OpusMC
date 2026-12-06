@@ -320,7 +320,7 @@ class TitleScreen extends MenuScreen {
       Font.center(c, q, w / 2, l, '#FFFF55');
     }
     // (the fan-work line, 11-13: shortened when it would meet the left one on a narrow screen, else a row higher)
-    const left = 'TinyMC · 网页里的 Minecraft';
+    const left = 'OpusMC · 网页里的 Minecraft';
     Font.draw(c, left, 2, ui.h - 10, '#FFFFFF');
 
   }

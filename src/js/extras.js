@@ -1035,10 +1035,10 @@ const Photo = {
     x.fillRect(0, H, W, 64);
     x.fillStyle = '#FFFFFF';
     x.font = 'bold 22px sans-serif';
-    x.fillText('TinyMC · 网页里的 Minecraft', 16, H + 30);
+    x.fillText('OpusMC · 网页里的 Minecraft', 16, H + 30);
     x.fillStyle = '#A0A0A0';
     x.font = '15px sans-serif';
-    x.fillText((typeof Account !== 'undefined' && Account.name || '') + ' 制作 · TinyMC 网页版', 16, H + 52);
+    x.fillText((typeof Account !== 'undefined' && Account.name || '') + ' 制作 · OpusMC 网页版', 16, H + 52);
     try {
       const q = await Toy.qrCode('index.html', 120);
       if (q && q.base64) {
@@ -1107,7 +1107,7 @@ class PhotoScreen extends MenuScreen {
     try {
       await Toy.sharePicture({
         base64Data: this.data(),
-        title: 'TinyMC 截图'
+        title: 'OpusMC 截图'
       });
       this.note = '已打开分享';
       Telemetry.count && Telemetry.count('photo_share');
@@ -1127,7 +1127,7 @@ class PhotoScreen extends MenuScreen {
     }
     const a = document.createElement('a');
     a.href = this.data();
-    a.download = 'TinyMC-' + Date.now() + '.jpg';
+    a.download = 'OpusMC-' + Date.now() + '.jpg';
     a.click();
     this.note = '已下载';
   }

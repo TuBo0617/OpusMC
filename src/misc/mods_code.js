@@ -1,6 +1,6 @@
 'use strict';
 // 离线包补回：SDK 在模组 code 之前收尾（注册方块/物品编号与贴图）
-if (self.TinyMC) TinyMC._finish();
+if (self.OpusMC) OpusMC._finish();
 
 // 匠魂 Tinkers' Construct (SlimeKnights, MIT licence) - how it plays (its data: data.js; its tool system: tools.js)
 // (bundle.js - made by tools/mods/tconstruct_build.py - is tools.js, this file and the rest of its scripts in one: one

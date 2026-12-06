@@ -1,8 +1,8 @@
-# TinyMC
+# OpusMC
 
 网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、支持本地房间联机（房主设备提供世界，服务器只做信令）。
 
-- 在线试玩：<https://auroragamesstudio.github.io/TinyMC/>（首次加载约 46 MB，稍等）
+- 在线试玩：<https://auroragamesstudio.github.io/OpusMC/>（首次加载约 46 MB，稍等）
 - B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
 
 ## 怎么玩
@@ -70,7 +70,7 @@ node server.js          # 默认监听 127.0.0.1:8780
 构建流程：
 
 1. `build_payload.py` 以 `payload.original.bin` 为外壳模板，把 `src/js/*.js`、`src/misc/*.js`
-   按页面里的分段标记塞回去，统一品牌名为 TinyMC，再生成 `payload.bin`；
+   按页面里的分段标记塞回去，统一品牌名为 OpusMC，再生成 `payload.bin`；
 2. 同一次构建会把音效内联成一个脚本块插进页面（`soundpack/sfx/**` + `soundpack/sounds.json`，
    共 1728 个事件、4299 个音频文件），整页因此从约 48 MB 增长到约 97 MB；
 3. `pack_for_toy.py` 把 `index.html` 加载器与 `payload.bin` 打成一个 zip；
@@ -103,5 +103,5 @@ payload.original.bin  构建用的页面外壳模板
 ## 说明
 
 - 游戏内的登录、关注、三连走 B站 Toy 官方 SDK；未在 Toy 容器里打开时会走本地模拟，用于测试。
-- 旧版存档与模组包兼容：模组包扩展名为 `.tinymc`，存储键为 `tinymc-usermods`，旧键里的模组会自动并入。
+- 旧版存档与模组包兼容：模组包扩展名为 `.opusmc`，存储键为 `opusmc-usermods`，旧键里的模组会自动并入。
 - 音效、贴图等美术资源版权归各自权利方所有，本项目仅作学习与交流使用。

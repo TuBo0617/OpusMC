@@ -67,7 +67,7 @@ const Mods = {
     this.testing = mt ? mt[1].split(',').filter(ok) : [];
     if (!b && this.testing.length) b = {
       mods: this.testing,
-      create: ['模组测试', 'TinyMC', 'creative', false, {
+      create: ['模组测试', 'OpusMC', 'creative', false, {
         cheats: true,
         difficulty: 2
       }]

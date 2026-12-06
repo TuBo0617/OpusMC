@@ -1,12 +1,12 @@
 (function () {
-  if (window.__TinyMC_BG__) return;
-  window.__TinyMC_BG__ = true;
+  if (window.__OpusMC_BG__) return;
+  window.__OpusMC_BG__ = true;
   // （#stage 是游戏启动后建的；启动前只有 body——以前这里拿到 null，进世界时就在 resize 里崩）
   var stage = document.getElementById('stage') || document.body || document.documentElement;
-  var cv = document.getElementById('TinyMC-bg');
+  var cv = document.getElementById('OpusMC-bg');
   if (!cv) {
     cv = document.createElement('canvas');
-    cv.id = 'TinyMC-bg';
+    cv.id = 'OpusMC-bg';
     stage.insertBefore(cv, stage.firstChild);
   }
   cv.style.zIndex = '0';
@@ -22,7 +22,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
   resize();
-  window.addEventListener('resize', function () { resize(); if (window.__TinyMC_DRAW) window.__TinyMC_DRAW(performance.now()); });
+  window.addEventListener('resize', function () { resize(); if (window.__OpusMC_DRAW) window.__OpusMC_DRAW(performance.now()); });
 
   var t = 0, last = 0, hidden = false;
   var stars = [];
@@ -132,7 +132,7 @@
     hidden = v;
     cv.style.display = v ? 'none' : 'block';
   }
-  window.__TinyMC_SETBG = setHidden;
+  window.__OpusMC_SETBG = setHidden;
 
   // #stage 建好后把画布挪进去（原来它直接放在 body 下，手机上会盖住游戏）
   function adoptStage() {
@@ -152,7 +152,7 @@
       var sp = G.prototype.startPlay;
       if (sp) G.prototype.startPlay = function () { setHidden(true); return sp.apply(this, arguments); };
       var st = G.prototype.startTitle;
-      if (st) G.prototype.startTitle = function () { setHidden(false); if (window.__TinyMC_DRAW) window.__TinyMC_DRAW(performance.now()); return st.apply(this, arguments); };
+      if (st) G.prototype.startTitle = function () { setHidden(false); if (window.__OpusMC_DRAW) window.__OpusMC_DRAW(performance.now()); return st.apply(this, arguments); };
       var cw = G.prototype.createWorld;
       if (cw) G.prototype.createWorld = function () { setHidden(true); return cw.apply(this, arguments); };
       var lw = G.prototype.loadWorld;
@@ -161,5 +161,5 @@
   } catch (e) {}
 
   draw(performance.now());
-  window.__TinyMC_DRAW = draw;
+  window.__OpusMC_DRAW = draw;
 })();

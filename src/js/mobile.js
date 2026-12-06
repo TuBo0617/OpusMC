@@ -30,7 +30,7 @@ const Stage = {
     el.id = 'stage';
     el.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden';
     document.body.insertBefore(el, document.body.firstChild);
-    for (const id of ['TinyMC-bg', 'gl', 'ui', 'textinput']) {
+    for (const id of ['OpusMC-bg', 'gl', 'ui', 'textinput']) {
       const c = document.getElementById(id);
       if (c) el.appendChild(c);
     }

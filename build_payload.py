@@ -5,7 +5,7 @@
   1. 以原始整页（payload.original.bin，缺失时退回 payload.bin）为外壳模板；
   2. 页面里每段脚本前都有 `/* ==== 名称 ==== */` 标记，
      用 src/js/ 下同名文件、src/misc/ 下按原顺序对应的文件替换段内容；
-  3. 外壳里残留的旧品牌名（YYMC / yymc / OpusMC）统一改成 TinyMC，
+  3. 外壳里残留的旧品牌名（YYMC / yymc / OpusMC）统一改成 OpusMC，
      但不碰 base64 数据（那里出现的同名串是随机字符，改了会毁贴图）；
   4. 整页 gzip 压缩写回 payload.bin（index.html 会自动识别 gzip）。
 
@@ -42,8 +42,8 @@ SHELL_PATCHES = [
         '  #boottext { margin-top: 12px; font-size: 13px; letter-spacing: .04em; color: #9fb3c8; }\n',
     ),
     # 加载页文字：标题与底部提示
-    ("<title>YYMC</title>", "<title>TinyMC</title>"),
-    ('<div id="boot"><b>YYMC</b>', '<div id="boot"><b>TinyMC</b>'),
+    ("<title>YYMC</title>", "<title>OpusMC</title>"),
+    ('<div id="boot"><b>YYMC</b>', '<div id="boot"><b>OpusMC</b>'),
     ("非官方作品 · 如需侵权，请立即联系，我们将立刻整改。", "非官方作品 · 如果侵权，请联系删除"),
 ]
 
@@ -53,9 +53,9 @@ MISC_ORDER = [
     "tconstruct_bundle_inline.js",
     "farmersdelight_bundle_inline.js",
     "mods_code.js",
-    "TinyMC_标题背景动画_原创.js",
+    "OpusMC_标题背景动画_原创.js",
     "fflate_zip_解包.js",
-    "TinyMC_模组导入.js",
+    "OpusMC_模组导入.js",
 ]
 
 
@@ -71,14 +71,14 @@ def in_base64(text, start, end, min_len=120):
 
 
 def rebrand(text):
-    """把旧品牌名换成 TinyMC，跳过 base64 段；返回 (新文本, 替换数, 跳过数)。"""
+    """把旧品牌名换成 OpusMC，跳过 base64 段；返回 (新文本, 替换数, 跳过数)。"""
     out, pos, done, skipped = [], 0, 0, 0
     for m in OLD_NAMES.finditer(text):
         if in_base64(text, m.start(), m.end()):
             skipped += 1
             continue
         out.append(text[pos:m.start()])
-        out.append("TinyMC")
+        out.append("OpusMC")
         pos = m.end()
         done += 1
     out.append(text[pos:])
@@ -101,7 +101,7 @@ def strip_fan_patch(text):
     # (原文里是 YYMC，改名在外壳里之后才做：两种都认)
     head = "/* ============================================================\n * "
     i = -1
-    for k in ("YYMC 粉丝修复补丁", "TinyMC 粉丝修复补丁"):
+    for k in ("YYMC 粉丝修复补丁", "OpusMC 粉丝修复补丁"):
         j = text.find(head + k)
         if j >= 0:
             i = j
@@ -122,12 +122,12 @@ def strip_fan_patch(text):
     kept = kept.replace("/* ---------- 1) 移除 AIGC 提示条 ---------- */", "/* ---------- 移除 AIGC 提示条（唯一保留的一条） ---------- */")
     new_script = (
         "<script>\n/* ============================================================\n"
-        " * TinyMC 小补丁 — 追加在页面所有脚本之后\n"
+        " * OpusMC 小补丁 — 追加在页面所有脚本之后\n"
         " * 只做一件事：移除启动时的 AIGC 提示条。登录、关注、三连、公告等一律恢复游戏原样，\n"
         " * 真实流程走 B站 Toy 官方 SDK（index.html 的 <head> 里加载的 toy-sdk.js）。\n"
         " * 实现原则：只做覆盖/拦截，不删改原始引擎代码；整体为一个独立 <script>，可整段移除回滚。\n"
         " * ============================================================ */\n"
-        "(function () {\n  'use strict';\n  " + kept + "\n  try { console.log('[TinyMC 小补丁] 已生效：移除 AIGC 提示'); } catch (e) {}\n})();\n\n"
+        "(function () {\n  'use strict';\n  " + kept + "\n  try { console.log('[OpusMC 小补丁] 已生效：移除 AIGC 提示'); } catch (e) {}\n})();\n\n"
         "</script>"
     )
     removed = text[st:en + len("</script>")].count("\n")
@@ -412,8 +412,8 @@ def build_toy(html):
     # 页面自包含：源码块进 head（最先），加载器在 body 末尾按顺序执行
     page = page.replace('<script src="js/loader.js"></script>', '', 1)
     src_block = files.pop("js/toy-sources.js", "window.__TOY_SRC={};window.__TOY_UNITS2=[];")
-    page = page.replace('<head>', '<head><script id="tinymc-src">' + src_block.replace("</script>", "") + '</script>', 1)
-    page = page.replace('</body>', '<script id="tinymc-loader">\n' + LOADER_JS + '</script>\n</body>', 1)
+    page = page.replace('<head>', '<head><script id="opusmc-src">' + src_block.replace("</script>", "") + '</script>', 1)
+    page = page.replace('</body>', '<script id="opusmc-loader">\n' + LOADER_JS + '</script>\n</body>', 1)
     files["index.html"] = page
     # Toy 包里没有的几样可选资源：做成空占位，免得 404（emoji 图集 / 预设皮肤 / 方块状态 / 音效事件表）
     files["js/emoji.webp"] = ""
@@ -448,7 +448,7 @@ def build_toy(html):
     # index.html 里带上构建版本号（控制台可查，用来确认平台用的是不是最新的包）
     import datetime
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    page = files["index.html"].replace("<title>TinyMC</title>", f"<title>TinyMC</title>\n<meta name=\"tinymc-build\" content=\"{stamp}\">", 1)
+    page = files["index.html"].replace("<title>OpusMC</title>", f"<title>OpusMC</title>\n<meta name=\"opusmc-build\" content=\"{stamp}\">", 1)
     files["index.html"] = page
     print(f"Toy 包构建版本: {stamp}")
 
@@ -500,7 +500,7 @@ def build_toy(html):
 # 注意：注释里不能出现 "</script>"（内联进页面会提前闭合）
 # 加载器读页面里的 __TOY_SRC（所有脚本源码已在页面里）与 __TOY_UNITS2（执行顺序），
 # 按顺序把每段用 script 标签插进 head 执行；不再逐个 fetch，弱网/预览页也不会卡在 0%。
-LOADER_JS = r"""/* TinyMC Toy 包加载器：源码已全部内联在页面里，这里只负责按顺序执行。 */
+LOADER_JS = r"""/* OpusMC Toy 包加载器：源码已全部内联在页面里，这里只负责按顺序执行。 */
 (function () {
   'use strict';
   var SRC = window.__TOY_SRC || {}, U = window.__TOY_UNITS2 || [];

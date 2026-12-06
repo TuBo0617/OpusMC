@@ -150,7 +150,7 @@ class AgreementScreen extends MenuScreen {
       m = ui.mouse;
     ui.dim(0.35);
     drawCard(c, B.x, B.y, B.w, B.h, false);
-    Font.center(c, this.updated ? '用户协议有更新' : '欢迎来到 TinyMC', cx, B.y + 10, '#FFFFFF');
+    Font.center(c, this.updated ? '用户协议有更新' : '欢迎来到 OpusMC', cx, B.y + 10, '#FFFFFF');
     const intro = this.updated ? ['协议内容有调整，请重新阅读并同意后继续游戏。'] : ['这是 UP 主「猫猫虫出动喵」制作的 Minecraft 粉丝二创作品，非官方、永久免费。', '开始之前，请阅读并同意下面的协议。'];
     intro.forEach((t, i) => Font.center(c, fitText(t, B.w - 16), cx, B.y + 28 + i * 11, '#A0A0A0'));
     // the check row: the box, the words, the two links (blue, underlined; lighter under the pointer)

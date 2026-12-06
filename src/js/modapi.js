@@ -1,12 +1,12 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// TinyMC 模组接口 (the mod SDK's API, 2026-11-09): a stable surface for mods made outside this project - by other
+// OpusMC 模组接口 (the mod SDK's API, 2026-11-09): a stable surface for mods made outside this project - by other
 // people's or other models' agents with the SDK package (tools/modsdk) - so they never touch the game's own globals.
-//   - data side, TinyMC.data(id, def): blocks, items, recipes, ores, textures. Runs in the page and in the terrain /
+//   - data side, OpusMC.data(id, def): blocks, items, recipes, ores, textures. Runs in the page and in the terrain /
 //     mesh workers (their data.js), so it only adds data: ids come from the installer (tools/modsdk/install_mod.js
-//     writes them before the mod's own data.js, TinyMC._prelude), textures are the mod's textures/*.png
-//   - code side, TinyMC.code(id, fn): events (tick, breaking, placing, using, attacking, the HUD ...), commands, keys,
+//     writes them before the mod's own data.js, OpusMC._prelude), textures are the mod's textures/*.png
+//   - code side, OpusMC.code(id, fn): events (tick, breaking, placing, using, attacking, the HUD ...), commands, keys,
 //     the world, the player, a per-world store, simple menus. Page only, single player only (rooms are vanilla).
 // Every handler of a mod runs guarded: its error is logged as [模组 id] and told once in the chat, the game goes on.
 // The built-in mods (tconstruct, veinminer, nightvision) don't use it; it doesn't change anything for them.
@@ -16,12 +16,12 @@
     inPage = typeof window !== 'undefined' && typeof document !== 'undefined';
   const MOD_ID = /^[a-z][a-z0-9_]{1,31}$/;
   // 模组包的存储键（全小写）；改名前用过的旧键在下面并进来
-  const MOD_KEY = 'tinymc-usermods', LEGACY_MOD_KEYS = ['yymc-usermods', 'TinyMC-usermods'];
-  const O = S.TinyMC = S.TinyMC || {};
+  const MOD_KEY = 'opusmc-usermods', LEGACY_MOD_KEYS = ['yymc-usermods', 'OpusMC-usermods'];
+  const O = S.OpusMC = S.OpusMC || {};
   O.version = 1;
   O.mods = O.mods || {}; // id -> { id, files, ids, textures, def, tiles, blocks:[keys], items:[keys], code }
-  O.errors = O.errors || []; // [{ mod, where, message, stack, at }] (agents read it: TinyMC.errors)
-  // 旧键里的模组（更早的 yymc-usermods、上一版的 TinyMC-usermods；导入框现在只写 tinymc-usermods）：并进来，
+  O.errors = O.errors || []; // [{ mod, where, message, stack, at }] (agents read it: OpusMC.errors)
+  // 旧键里的模组（更早的 yymc-usermods、上一版的 OpusMC-usermods；导入框现在只写 opusmc-usermods）：并进来，
   // 旧键留着不动
   if (inPage) try {
     const seen = new Set();
@@ -948,7 +948,7 @@
     _e: e
   } : null;
 
-  // the api a mod's code gets (TinyMC.code(id, (api) => { ... }))
+  // the api a mod's code gets (OpusMC.code(id, (api) => { ... }))
   function makeApi(id) {
     const m = mod(id);
     const g = () => S.game;
@@ -1342,7 +1342,7 @@
     return api;
   }
 
-  // a mod's code: TinyMC.code('rubymod', (api) => { ... }) - run once, in the page, after every mod's data
+  // a mod's code: OpusMC.code('rubymod', (api) => { ... }) - run once, in the page, after every mod's data
   O.code = function (id, fn) {
     if (!inPage) return;
     const m = mod(id);
@@ -1352,7 +1352,7 @@
     guard(id, '启动', fn, makeApi(id));
   };
 
-  // 兼容：改名前排队的旧模组仍用旧命名空间，让它继续可用（新模组请写 TinyMC.*）
+  // 兼容：改名前排队的旧模组仍用旧命名空间，让它继续可用（新模组请写 OpusMC.*）
   S.OpusMC = O;
 })();
 ;try{window.__SRCS=window.__SRCS||{};window.__SRCS["js/modapi.js"]=document.currentScript.textContent;}catch(e){}

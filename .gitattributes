@@ -1,0 +1,11 @@
+# 统一换行符：避免 Windows 上 checkout 后 .sh 变成 CRLF 无法执行
+* text=auto
+*.sh text eol=lf
+*.bat text eol=crlf
+*.py text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.m4a binary
+*.bin binary
+*.png binary
+*.jpg binary

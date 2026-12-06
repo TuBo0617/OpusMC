@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * TinyMC 联机服务器（只做“本地房间”的匹配和信令，世界由房主的手机经 WebRTC 直连发给朋友）
+ * OpusMC 联机服务器（只做“本地房间”的匹配和信令，世界由房主的手机经 WebRTC 直连发给朋友）
  *
  * 客户端实际会打的两个地址（见游戏内 js/p2p.js）：
  *   wss://<你的域名>/p2p            房主/客人的信令长连接
@@ -297,7 +297,7 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/') {
     return json(res, 200, {
-      name: 'TinyMC 联机（本地房间信令）',
+      name: 'OpusMC 联机（本地房间信令）',
       endpoints: ['ws /p2p', 'GET /api/p2p/has?code=XXXX', 'GET /api/health'],
       ...roomStats()
     });
@@ -389,7 +389,7 @@ server.listen(CONFIG.port, CONFIG.host, () => {
       for (const it of list || []) if (it.family === 'IPv4' && !it.internal) addrs.push(it.address);
     }
   }
-  log(`TinyMC 联机服务器已启动：http://${CONFIG.host}:${CONFIG.port}`);
+  log(`OpusMC 联机服务器已启动：http://${CONFIG.host}:${CONFIG.port}`);
   if (addrs.length) log('本机地址：', addrs.map(a => `http://${a}:${CONFIG.port}`).join('  '));
   log(`房间上限 ${CONFIG.roomLimit}，每间最多 ${CONFIG.roomMax} 人，ICE ${CONFIG.iceServers.length} 个${CONFIG.relayOnly ? '（强制 TURN）' : ''}`);
   log('WebSocket 路径 /p2p，接口 /api/p2p/has?code= …');
