@@ -32,8 +32,9 @@ const p2pBase = () => {
   const own = sp.get('rooms') || (window.NET_CONFIG && (NET_CONFIG.p2p || NET_CONFIG.roomsP2P)) || saved || '';
   if (own) return String(own).replace(/\/+$/, '');
   // 同源：页面从哪儿打开就用哪儿（start.py 起的服务在同一端口上带 WebSocket 信令）
+  // 注意用 location.host（带端口）：只取 hostname 会丢掉 :8971，WebSocket 就去连 80 端口了
   const b = RoomService.base();
-  return b || (location.protocol === 'https:' ? 'https://' : 'http://') + location.hostname;
+  return b || (location.protocol === 'https:' ? 'https://' : 'http://') + location.host;
 };
 const p2pUrl = () => p2pBase().replace(/^http/, 'ws') + '/p2p';
 const p2pBlocks = {
@@ -361,7 +362,7 @@ class LocalHost {
         } else if (m.t === 'gone') this.dropPeer(m.id, '离开了');
       };
       ws.onclose = () => {
-        if (this.state === 'connecting') rej(new Error('游戏正在更新中…请稍后'));
+        if (this.state === 'connecting') rej(new Error('连不上信令服务器 ' + p2pUrl() + '（本地房间要用 start.bat 启动的服务）'));
         if (this.state === 'open') {
           this.state = 'closed';
           this.g.ui.message('游戏正在更新中…请稍后：已经在房间里的朋友不受影响，新的人暂时进不来', '#FFAA00');
@@ -902,7 +903,7 @@ class LocalGuest {
       ws.onerror = () => {
         if (this.state === 'connecting') {
           this.state = 'left';
-          rej(new Error('游戏正在更新中…请稍后'));
+          rej(new Error('连不上信令服务器 ' + p2pUrl() + '：本地房间要靠 start.bat 起的服务，线上页面则需要在地址后面加 ?p2p=wss://… 指向一台能跑 WebSocket 的机器'));
         }
       };
     });
@@ -952,6 +953,9 @@ class LocalGuest {
     this.meta = {
       id,
       name: m.name + '（本地房间）',
+      // 本地房间沿用本机已加载的模组：不写这一项的话 loadWorld 会以为「这个世界的模组和当前不同」，
+      // 于是 reloadWith([]) 把页面刷新一次——客人刚连上就掉线（2026-12-06 用户反馈的「没能进入本地房间」）
+      mods: typeof Mods !== 'undefined' && Mods.active ? Mods.active.slice() : [],
       seed: String(m.seed),
       gen: m.gen || 2,
       mode: m.mode,

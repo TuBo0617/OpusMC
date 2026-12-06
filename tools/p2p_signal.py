@@ -54,6 +54,11 @@ def _next_id():
     return "g%d" % _seq
 
 
+def _log(conn, why):
+    who = getattr(conn, "role", None) or "-"
+    print("[信令] %s %s 断开：%s" % (who, getattr(conn, "room", "-") or "-", why), flush=True)
+
+
 def _clean_code(s):
     return "".join(c for c in str(s or "").upper() if c.isalnum())[:12]
 
@@ -72,6 +77,30 @@ def stats():
 
 
 # ---------------------------------------------------------------- 帧读写
+
+
+class _SockReader:
+    """直接从 socket 读 WebSocket 帧。
+
+    不能用 handler.rfile（socket.makefile 的 BufferedReader）：它只要碰到一次读超时
+    （socket.timeout）就再也读不出来了，下一次读直接抛 OSError —— 房主挂机 45 秒后
+    连接就被当成断了，客人那边收到「房主关闭了房间」并掉回标题画面。这里自己缓冲，
+    超时只影响本次 recv，帧的半截数据也留在 buffer 里，ping 完可以接着读。
+    """
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.buf = b""
+
+    def read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise EOFError
+            self.buf += chunk
+        out = self.buf[:n]
+        self.buf = self.buf[n:]
+        return out
 
 
 def _read_exact(read, n):
@@ -287,7 +316,8 @@ def serve(handler):
 
     sock = handler.connection
     sock.settimeout(45.0)
-    read = handler.rfile.read
+    reader = _SockReader(sock)
+    read = reader.read
     conn = Conn(sock, read, handler.wfile.flush)
     idle_pings = 0
 
@@ -298,13 +328,16 @@ def serve(handler):
             except socket.timeout:
                 idle_pings += 1
                 if idle_pings > 3:  # 连 pong 都不回：这条连接死了
+                    _log(conn, "空闲超时，断开")
                     break
                 conn.ping()
                 continue
-            except (EOFError, ValueError, OSError):
+            except (EOFError, ValueError, OSError) as exc:
+                _log(conn, "读帧失败：" + type(exc).__name__)
                 break
             idle_pings = 0
             if opcode == 0x8:
+                _log(conn, "对端关闭（close 帧）")
                 break
             if opcode == 0x9:
                 try:
@@ -331,6 +364,7 @@ def serve(handler):
                 elif t == "signal":
                     _on_signal(conn, msg)
                 elif t == "leave":
+                    _log(conn, "主动 leave")
                     break
                 elif t == "ping":
                     conn.send({"t": "pong"})
