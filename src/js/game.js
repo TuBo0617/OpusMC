@@ -1852,11 +1852,20 @@ class Game {
         return;
       } // (the vine below may hang on this face)
       if (!this.supported(x, y, z, id, meta)) this.breakBlock(x, y, z, true);
-    } else if (!this.net && b.key === 'pointed_dripstone') this.dripstoneUpdate(x, y, z, id);else if (!this.net && this.attachLost(x, y, z, id, w.getMeta(x, y, z))) this.breakBlock(x, y, z, true);
+    } else if (!this.net && b.key === 'pointed_dripstone') this.dripstoneUpdate(x, y, z, id);else if (!this.net && b.key === 'icicle') this.icicleUpdate(x, y, z, id);else if (!this.net && this.attachLost(x, y, z, id, w.getMeta(x, y, z))) this.breakBlock(x, y, z, true);
   }
   // a dripstone takes its shape from the dripstones along its axis; one that lost what it grows from breaks, or falls if
   // it hangs (SpeleothemBlock.updateShape / tick: placed on the ground it broke at once, never thinned to a tip, never fell)
   dripstoneUpdate(x, y, z, id) {
+    this.speleothemUpdate(x, y, z, id);
+  }
+  // 26.4's icicle is the same shape rule (IcicleBlock extends nothing, but its states are the speleothem ones)
+  icicleUpdate(x, y, z, id) {
+    this.speleothemUpdate(x, y, z, id);
+  }
+  speleothemUpdate(x, y, z, id) {
+    // 生长/整列重排期间不要被邻居更新打断：否则每放一块都要按邻居重算一遍，形状被算回去
+    if (this._speleoBusy) return;
     const w = this.world,
       m = w.getMeta(x, y, z),
       F = Features,
@@ -1884,14 +1893,13 @@ class Game {
       }
       return;
     }
-    const nm = F.withProp(id, m, 'thickness', this.dripThickness(x, y, z, down, F.propOf(id, m, 'thickness') === 'tip_merge'));
+    const nm = F.withProp(id, m, 'thickness', this.dripThickness(x, y, z, down, F.propOf(id, m, 'thickness') === 'tip_merge', id));
     if (nm !== m) w.setBlock(x, y, z, id, nm);
   }
   // SpeleothemBlock.calculateSpeleothemThickness: a tip at the free end (merged with one pointing back at it), then
   // frustum, middle ... base at the block it grows from
-  dripThickness(x, y, z, down, merge) {
+  dripThickness(x, y, z, down, merge, id = BID.pointed_dripstone) {
     const w = this.world,
-      id = BID.pointed_dripstone,
       dy = down ? -1 : 1,
       want = down ? 'down' : 'up';
     const dir = yy => w.getBlock(x, yy, z) === id ? Features.propOf(id, w.getMeta(x, yy, z), 'vertical_direction') : null;
@@ -1907,7 +1915,7 @@ class Game {
   attachLost(x, y, z, id, meta) {
     const b = BLOCKS[id],
       k = b.key;
-    if (b.attaches === undefined) b.attaches = /(^|_)(sign|banner|pressure_plate|carpet|rail|torch|fan|head|skull|button|lantern|amethyst_cluster|amethyst_bud)$|^(ladder|lever|pointed_dripstone|bamboo|redstone_wire|repeater|comparator)$/.test(k);
+    if (b.attaches === undefined) b.attaches = /(^|_)(sign|banner|pressure_plate|carpet|rail|torch|fan|head|skull|button|lantern|amethyst_cluster|amethyst_bud|icicle)$|^(ladder|lever|pointed_dripstone|bamboo|redstone_wire|repeater|comparator)$/.test(k);
     if (!b.attaches) return false;
     const w = this.world,
       P = n => Features.propOf(id, meta, n);
@@ -1935,7 +1943,7 @@ class Game {
       return f === 'floor' ? gone(0, -1, 0) : f === 'ceiling' ? gone(0, 1, 0) : back(P('facing'));
     }
     if (k === 'lantern' || k === 'soul_lantern' || /copper_lantern$/.test(k)) return P('hanging') === 'true' ? gone(0, 1, 0) : gone(0, -1, 0);
-    if (k === 'pointed_dripstone') return P('vertical_direction') === 'down' ? gone(0, 1, 0) : gone(0, -1, 0);
+    if (k === 'pointed_dripstone' || k === 'icicle') return P('vertical_direction') === 'down' ? gone(0, 1, 0) : gone(0, -1, 0);
     if (/_hanging_sign$/.test(k)) return gone(0, 1, 0);
     if (/(amethyst_cluster|amethyst_bud)$/.test(k) || k === 'ladder') return back(P('facing'));
     if (/(^|_)(sign|banner|pressure_plate|carpet|rail)$/.test(k) || k === 'bamboo' || k === 'redstone_wire' || k === 'repeater' || k === 'comparator') return gone(0, -1, 0);
@@ -4290,14 +4298,14 @@ class Game {
     }
     // a dripstone points away from the way the player looks (up or down), else the other way; its shape from the
     // dripstones it joins (SpeleothemBlock.getStateForPlacement: it was a base pointing down, broken at once on the ground)
-    if (pb.key === 'pointed_dripstone' && pb.states) {
+    if ((pb.key === 'pointed_dripstone' || pb.key === 'icicle') && pb.states) {
       const st = dn => Features.withProp(placeId, meta, 'vertical_direction', dn ? 'down' : 'up');
       let down = look[1] > 0;
       if (!this.supported(px, py, pz, placeId, st(down))) {
         down = !down;
         if (!this.supported(px, py, pz, placeId, st(down))) return;
       }
-      meta = Features.withProp(placeId, st(down), 'thickness', this.dripThickness(px, py, pz, down, !p.sneaking));
+      meta = Features.withProp(placeId, st(down), 'thickness', this.dripThickness(px, py, pz, down, !p.sneaking, placeId));
     }
     // a light block's item gives light 15 (it was 0: no light at all)
     if (pb.key === 'light' && pb.states) meta = Features.withProp(placeId, meta, 'level', '15');

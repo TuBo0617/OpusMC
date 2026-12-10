@@ -3795,34 +3795,132 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
   spawnAt(g, 'happy_ghast', x + 0.5, y, z + 0.5, true);
 };
 
-// ---- 26.4 Deep Freeze: 冰锥与脆冰的行为（源码依据 IcicleBlock / BrittleIceBlock） --------------
+// ---- 26.4 Deep Freeze: 冰锥生长与脆冰开裂（源码依据 IcicleBlock / CrackingIceBlock） ------------------
+// 冰锥：MAX_GROWING_LENGTH = 4（连基部共 5 格）、ONLY_GROW_STALACTITES = [DOWN]（只往下长）、
+//       BREAKS_IF_ABOVE_LIGHT_LEVEL = 4（除基部外光照 ≥5 断裂）。
+// 脆冰：踩上去后每 TICK_DELAY = 24 tick 裂一级（AGE 0→3），到顶整块塌掉；相邻的脆冰跟着塌。
 (() => {
-  // 冰锥：光照 5 以上，除基部外会断裂（BREAKS_IF_ABOVE_LIGHT_LEVEL = 4）
-  BLOCK_RANDOM_TICK.icicle = (g, x, y, z, id, m) => {
-    if (m === 0) return; // 基部不断
-    const w = g.world;
-    const light = Math.max(w.skyAt(x, y, z), w.blockLightAt(x, y, z));
-    if (light >= 5) w.setBlock(x, y, z, 0, 0);
+  const thick = (id, m) => Features.propOf(id, m, 'thickness');
+  const isDown = (id, m) => Features.propOf(id, m, 'vertical_direction') !== 'up';
+  // 从顶端(base)往下重排一整条冰锥的形状：base, (middle)*, frustum?, tip。
+  // 用 setMeta 直接写状态：走 setBlock 会触发邻居更新、又把形状算回去，越改越乱。
+  const shapeColumn = (w, x, topY, z, id, len) => {
+    for (let i = 0; i < len; i++) {
+      const t = i === 0 ? 'base' : i === len - 1 ? 'tip' : i === len - 2 ? 'frustum' : 'middle';
+      const y = topY - i,
+        m = w.getMeta(x, y, z);
+      const nm = Features.withProp(id, m, 'thickness', t);
+      if (nm !== m) w.setMeta(x, y, z, nm);
+    }
   };
 
-  // 脆冰：踩上去 24 tick 后塌掉（TICK_DELAY = 24）
-  const BRITTLE = new Map();
+  BLOCK_RANDOM_TICK.icicle = (g, x, y, z, id, m) => {
+    const w = g.world;
+    if (!isDown(id, m)) return; // 只有朝下的冰锥会生长
+    // 1) 见光断裂（基部不算：它就是长在别的东西上的那一块）
+    if (thick(id, m) !== 'base') {
+      const light = Math.max(w.skyAt(x, y, z), w.blockLightAt(x, y, z));
+      if (light >= 5) {
+        w.setBlock(x, y, z, 0, 0);
+        w.notify(x, y, z, id);
+        return;
+      }
+    }
+    // 2) 只有这条冰锥最下面那一块生长（刚放下的是一条只有 base 的短冰锥，它也要能长）
+    if (w.getBlock(x, y - 1, z) === id) return;
+    if (w.getBlock(x, y - 1, z) !== 0 && !REPLACEABLE[w.getBlock(x, y - 1, z)] && !IS_FLUID[w.getBlock(x, y - 1, z)]) return;
+    // 往上数这一条有多长（含自己）；按真实连着的方块数，不看厚度（厚度可能被邻居更新改写）
+    let len = 1,
+      topY = y;
+    while (len < 9 && w.getBlock(x, topY + 1, z) === id && isDown(id, w.getMeta(x, topY + 1, z))) {
+      topY++; // 往上（+y）才是顶端
+      len++;
+    }
+    if (len >= 5) return; // MAX_GROWING_LENGTH = 4：连基部最多 5 格
+    if (Math.random() > 0.06) return;
+    g._speleoBusy = true;
+    try {
+      w.setBlock(x, y - 1, z, id, Features.withProp(id, m, 'thickness', 'tip'));
+      shapeColumn(w, x, topY, z, id, len + 1);
+    } finally {
+      g._speleoBusy = false;
+    }
+    Sound.block('hit', 'glass', [x + 0.5, y - 0.5, z + 0.5]);
+  };
+
+  // ---- 脆冰 ----
+  const TICK_DELAY = 24;
+  // EntityTypeTags.DOES_NOT_BREAK_BRITTLE_ICE：霜咬（26.4 的冰僵尸）不在上面踩塌
+  const IMMUNE = new Set(['frostbite']);
+  const brittle = new Map(); // "x,y,z" -> { t: 到点的 tick 数, hard: 连带塌陷 }
+  let now = 0;
+
+  const step = (g, key, e) => {
+    const w = g.world;
+    const [x, y, z] = key.split(',').map(Number);
+    if (w.getBlock(x, y, z) !== BID.brittle_ice) {
+      brittle.delete(key);
+      return;
+    }
+    const age = w.getMeta(x, y, z) & 3;
+    if (e.hard || age >= 3) {
+      brittle.delete(key);
+      w.setBlock(x, y, z, 0, 0);
+      w.notify(x, y, z, BID.brittle_ice);
+      Sound.block('break', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
+      for (let i = 0; i < 8; i++) g.particles.spawn('block', x + Math.random(), y + Math.random(), z + Math.random(), (Math.random() - 0.5) * 0.12, Math.random() * 0.1, (Math.random() - 0.5) * 0.12, {
+        id: BID.brittle_ice
+      });
+      // 连带塌陷：相邻的脆冰几 tick 后一起塌（CrackingIceBlock 的连锁）
+      for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = x + d[0],
+          ny = y + d[1],
+          nz = z + d[2],
+          k2 = nx + ',' + ny + ',' + nz;
+        if (w.getBlock(nx, ny, nz) === BID.brittle_ice && !brittle.has(k2)) brittle.set(k2, {
+          t: now + 3,
+          hard: true
+        });
+      }
+      return;
+    }
+    // 裂一级：换 AGE，贴图跟着变（blocks.js 里 brittle_ice 的 texFn）
+    w.setBlock(x, y, z, BID.brittle_ice, age + 1);
+    Sound.block('hit', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
+    brittle.set(key, {
+      t: now + TICK_DELAY,
+      hard: false
+    });
+  };
+
   const _tick = Game.prototype.tick;
   Game.prototype.tick = function () {
     const r = _tick.apply(this, arguments);
+    if (BID.brittle_ice === undefined) return r;
     try {
-      const g = this, w = g.world, p = g.player;
-      if (!w || !p || g.paused || g.state !== 'play') return r;
-      const x = Math.floor(p.pos[0]), y = Math.floor(p.pos[1] - 0.2), z = Math.floor(p.pos[2]);
-      if (w.getBlock(x, y, z) === BID.brittle_ice) {
+      const g = this,
+        w = g.world;
+      if (!w || !g.player || g.paused || g.state !== 'play') return r;
+      now++;
+      // 站在脆冰上的实体：玩家 + 生物（霜咬免疫；创造飞行/旁观不算）
+      const check = e => {
+        if (!e || e.dead || e.deathTime > 0) return;
+        if (e === g.player) {
+          if (e.flying || g.mode === 'spectator') return;
+        } else if (IMMUNE.has(e.type)) return;
+        const x = Math.floor(e.pos[0]),
+          y = Math.floor(e.pos[1] - 0.2),
+          z = Math.floor(e.pos[2]);
+        if (w.getBlock(x, y, z) !== BID.brittle_ice) return;
         const k = x + ',' + y + ',' + z;
-        let e = BRITTLE.get(k);
-        if (!e) BRITTLE.set(k, e = { t: 24 });
-        if (--e.t <= 0) {
-          w.setBlock(x, y, z, 0, 0);
-          BRITTLE.delete(k);
-        }
-      }
+        if (!brittle.has(k)) brittle.set(k, {
+          t: now + TICK_DELAY,
+          hard: false
+        });
+      };
+      check(g.player);
+      for (const e of g.entities) check(e);
+      for (const [k, e] of brittle) if (e.t <= now) step(g, k, e);
     } catch (e) {}
     return r;
   };

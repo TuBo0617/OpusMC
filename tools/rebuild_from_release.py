@@ -261,11 +261,13 @@ def strip_room_override(page):
 
 def build(page):
     markers = list(MARKER.finditer(page))
-    if len(markers) != EXPECT_MARKERS:
-        sys.exit("页面里的分段标记数量异常：%d（应为 %d）" % (len(markers), EXPECT_MARKERS))
+    # 外壳来源不同，段数会不同：上游 v1.0.0 的整页还带着 shareholders.js（104 段），
+    # 本项目自己发出去的整页已经把它丢掉了（103 段）。两种都接受。
+    if len(markers) not in (EXPECT_MARKERS, DROP_MARKERS):
+        sys.exit("页面里的分段标记数量异常：%d（应为 %d 或 %d）" % (len(markers), EXPECT_MARKERS, DROP_MARKERS))
     js_count = sum(1 for m in markers if m.group(1).startswith("js/"))
-    if js_count != EXPECT_JS:
-        sys.exit("js 段数异常：%d（应为 %d）" % (js_count, EXPECT_JS))
+    if js_count not in (EXPECT_JS, DROP_JS):
+        sys.exit("js 段数异常：%d（应为 %d 或 %d）" % (js_count, EXPECT_JS, DROP_JS))
 
     pieces, pos, misc_i, dropped = [], 0, 0, 0
     for m in markers:
@@ -333,8 +335,9 @@ def main():
     if misc_used != EXPECT_MISC:
         sys.exit("misc 段数异常：%d（应为 %d）" % (misc_used, EXPECT_MISC))
 
-    if dropped != len(DROPPED):
-        sys.exit("丢弃的段数不对：%d（应为 %d）" % (dropped, len(DROPPED)))
+    # 外壳本来就没有这一段（本项目自己发的整页）时 dropped=0，也算正常
+    if dropped not in (len(DROPPED), 0):
+        sys.exit("丢弃的段数不对：%d（应为 %d 或 0）" % (dropped, len(DROPPED)))
 
     # 自检：重新解析新页面，逐段与 src 比对
     checks = list(MARKER.finditer(new_page))

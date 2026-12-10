@@ -726,10 +726,11 @@ const Features = (() => {
     return any ? m : -1;
   }
   // a dripstone grows from a sturdy face, or from a dripstone pointing the same way (SpeleothemBlock)
-  function speleothemHolds(R, x, y, z, down) {
+  // (key: 26.4 的冰锥与滴水石锥共用同一套「长在什么上面」的规则，只是不能互相连)
+  function speleothemHolds(R, x, y, z, down, key = 'pointed_dripstone') {
     const by = down ? y + 1 : y - 1,
       n = R.id(x, by, z);
-    return sturdy(R, x, by, z, down ? 2 : 3) || n === BID.pointed_dripstone && propOf(n, R.meta ? R.meta(x, by, z) : 0, 'vertical_direction') === (down ? 'down' : 'up');
+    return sturdy(R, x, by, z, down ? 2 : 3) || !!BLOCKS[n] && BLOCKS[n].key === key && propOf(n, R.meta ? R.meta(x, by, z) : 0, 'vertical_direction') === (down ? 'down' : 'up');
   }
   function canSurvive(R, id, meta, x, y, z) {
     if (!LEAVES) initTags();
@@ -825,6 +826,8 @@ const Features = (() => {
         return faceUpdate(R, id, meta, x, y, z) !== -1;
       case 'pointed_dripstone':
         return speleothemHolds(R, x, y, z, propOf(id, meta, 'vertical_direction') !== 'up');
+      case 'icicle':
+        return speleothemHolds(R, x, y, z, propOf(id, meta, 'vertical_direction') !== 'up', 'icicle');
       case 'leaf_litter':
         return holds(R, x, y, z, 2, 0);
       case 'sea_pickle':

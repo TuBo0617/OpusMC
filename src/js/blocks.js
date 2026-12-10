@@ -1858,6 +1858,25 @@ if (BID.barrel !== undefined) BLOCKS[BID.barrel].onUse = 'barrel';
 // a lily pad can be stood on (its 1.5-pixel box collides, like vanilla). (A sweet berry bush holds whoever goes
 // through it back: entity.js, Living.baseTick)
 if (BID.lily_pad !== undefined) BLOCKS[BID.lily_pad].solid = true;
+// ---- 26.4 Deep Freeze: 脆冰的四级开裂 ------------------------------------------------------------------
+// 数据表里的 brittle_ice 只有一个状态；开裂要看得出层级，这里补上 AGE 0-3 四个状态和四张贴图。
+// 官方 jar 里的 brittle_ice_1..3.png 拿不到，由 tools/gen_brittle_cracks.py 以原贴图为底程序生成
+// （同一组裂纹逐级累积），再用 tools/atlas.py 接进图集。
+if (BID.brittle_ice !== undefined) {
+  const b = BLOCKS[BID.brittle_ice];
+  const CRACK_TEX = ['brittle_ice', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3'].map(n => ASSETS.tiles[n] === undefined ? b.tex[0] : T(n));
+  b.states = [{
+    age: '0'
+  }, {
+    age: '1'
+  }, {
+    age: '2'
+  }, {
+    age: '3'
+  }];
+  b.texFn = (face, m) => CRACK_TEX[Math.min(m | 0, 3)];
+  b.crackingIce = true; // (game.js 的踩踏计时器按这个标记找工作)
+}
 // the data blocks' colours as vanilla's BlockColors: a tinted model face (tintindex) of a block with none there is drawn
 // as it is (vmodels.js) - the stonecutter's blade, bamboo, lava and powder snow in a cauldron were grass-green, and so was
 // leaf litter (its dry foliage colour), the cauldron's water, the stems (their age's colour)
