@@ -21,7 +21,11 @@ const patch = JSON.parse(fs.readFileSync('/tmp/df_tiles.json', 'utf8'));
 const ctx = { window: {}, console };
 ctx.self = ctx.window;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(JS, 'models.js'), 'utf8'), ctx, { filename: 'models.js' });
+// 读模型表时要先剪掉上一次追加的那一段，否则 V.models.length 把旧模型算进去，
+// 新方块的模型索引会整体偏移（指到别的模组的模型上，渲染成红/品红）
+const MODELS_SRC = fs.readFileSync(path.join(JS, 'models.js'), 'utf8');
+const TAG_AT = MODELS_SRC.indexOf('// ---- 26.4 Deep Freeze');
+vm.runInContext(TAG_AT >= 0 ? MODELS_SRC.slice(0, TAG_AT) : MODELS_SRC, ctx, { filename: 'models.js' });
 const V = ctx.window.VMODELS;
 
 // ---------------------------------------------------------------------------

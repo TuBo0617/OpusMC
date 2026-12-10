@@ -47,9 +47,14 @@ ORDER = list(OFFICIAL)
 
 def load_atlas():
     src = open(ASSETS, encoding="utf-8").read()
-    b64 = re.search(r'"strip":\s*"data:image/png;base64,([A-Za-z0-9+/=]+)"', src).group(1)
+    # 追加段会再赋值 A.strip，最后一处才是当前生效的图（第一处是原始调色板图）
+    strips = re.findall(r'(?:A\.strip\s*=\s*|"strip":\s*)"data:image/png;base64,([A-Za-z0-9+/=]+)"', src)
+    b64 = strips[-1]
     cols = int(re.search(r'"cols":\s*(\d+)', src).group(1))
-    count = int(re.search(r'"count":\s*(\d+)', src).group(1))
+    # 追加段会写 A.count = N，取最大值才是当前真正用到的张数（否则重跑会覆盖已有新贴图）
+    counts = [int(n) for n in re.findall(r'A\.count\s*=\s*(\d+)', src)]
+    counts.append(int(re.search(r'"count":\s*(\d+)', src).group(1)))
+    count = max(counts)
     tiles = {}
     body = src.split('"tiles": {', 1)[1]
     for name, idx in re.findall(r'"([a-z0-9_]+)":\s*(\d+)', body):

@@ -354,6 +354,53 @@ ZD('giant', 'entity/zombie/zombie', {
   }
 });
 
+// ---- frostbite: 26.4's ice zombie, throws ice balls and freezes what it hits ---------------------------
+class Frostbite extends ZombieKind {
+  ranged(c, t, d) {
+    const ball = typeof ITEM_KEY !== 'undefined' ? ITEM_KEY.ice_ball : undefined;
+    if (ball !== undefined && d > 3 && d < 16 && this.canSee(t)) {
+      c.look = t;
+      c.face = Math.atan2(-(t.pos[0] - this.pos[0]), -(t.pos[2] - this.pos[2]));
+      this.charging = true;
+      if (this.attackCd <= 0) {
+        this.attackCd = 40;
+        this.charging = false;
+        const [vx, vy, vz] = lookVec(this, t);
+        const a = new Arrow(this.game, this.pos[0], this.pos[1] + this.h * 0.85, this.pos[2], [vx * 1.5, vy * 1.5, vz * 1.5], this);
+        a.snowball = ball;
+        a.baseDmg = 2;
+        this.game.entities.push(a);
+        Sound.ev('entity.snowball.throw', this.pos, 1, 1);
+      }
+      return;
+    }
+    this.charging = false;
+    this.chase(c, t, d);
+  }
+  melee(t) {
+    super.melee(t);
+    if (t.addEffect) t.addEffect('freezing', 0, 140);
+  }
+  texKey(r) {
+    return r.etex(this.D.tex2 + (this.baby ? '_baby' : ''));
+  }
+}
+ZD('frostbite', 'entity/zombie/frostbite', {
+  cls: Frostbite,
+  layer: 'zombie#main',
+  outer: 'entity/zombie/frostbite_outer_layer',
+  outerBaby: true,
+  burns: false,
+  T: {
+    cn: '霜咬',
+    hp: 20,
+    cat: 'monster',
+    passive: false,
+    hostile: true,
+    attack: 3
+  }
+});
+
 // ---- cave spiders: small, poisonous, climb walls -------------------------------------------------------------------------
 class CaveSpider extends VMob {
   constructor(g, type, x, y, z) {

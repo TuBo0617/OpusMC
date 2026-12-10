@@ -473,3 +473,20 @@ Game.prototype.loadDimData = async function (dim) {
   }
   return d;
 };
+
+// 26.4：霜咬在寒冷群系的地表与洞穴里刷（原版 spawn 表里没有它，26.2 的数据要补一条）
+(function () {
+  const B = self.WG_DATA && WG_DATA.biome;
+  if (!B) return;
+  const COLD = /snow|frozen|ice|grove|peaks|slopes|taiga/;
+  for (const name in B) {
+    const d = B[name];
+    if (!COLD.test(name) || !d || !d.spawners) continue;
+    for (const cat of ['monster', 'creature']) {
+      const list = d.spawners[cat];
+      if (!Array.isArray(list)) continue;
+      if (list.some(s => String(s.type).indexOf('frostbite') >= 0)) continue;
+      if (cat === 'monster') list.push({ type: 'frostbite', weight: 40, minCount: 1, maxCount: 2 });
+    }
+  }
+})();

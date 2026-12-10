@@ -6,7 +6,9 @@
 // (net.js): here they only count down and change how this player moves, mines and sees.
 // ---------------------------------------------------------------------------
 // registry order (the protocol's effect ids), Chinese name, kind (1 good, -1 bad, 0 neutral), particle colour
-const EFFECT_LIST = [['speed', '速度', 1, 0x33EBFF], ['slowness', '缓慢', -1, 0x8BAFE0], ['haste', '急迫', 1, 0xD9C043], ['mining_fatigue', '挖掘疲劳', -1, 0x4A4217], ['strength', '力量', 1, 0xFFC700], ['instant_health', '瞬间治疗', 1, 0xF82423], ['instant_damage', '瞬间伤害', -1, 0xA9656A], ['jump_boost', '跳跃提升', 1, 0xFDFF84], ['nausea', '反胃', -1, 0x551D4A], ['regeneration', '生命恢复', 1, 0xCD5CAB], ['resistance', '抗性提升', 1, 0x9146F0], ['fire_resistance', '抗火', 1, 0xFF9900], ['water_breathing', '水下呼吸', 1, 0x98DAC0], ['invisibility', '隐身', 1, 0xF6F6F6], ['blindness', '失明', -1, 0x1F1F23], ['night_vision', '夜视', 1, 0xC2FF66], ['hunger', '饥饿', -1, 0x587653], ['weakness', '虚弱', -1, 0x484D48], ['poison', '中毒', -1, 0x87A363], ['wither', '凋零', -1, 0x736156], ['health_boost', '生命提升', 1, 0xF87D23], ['absorption', '伤害吸收', 1, 0x2552A5], ['saturation', '饱和', 1, 0xF82423], ['glowing', '发光', 0, 0x94A061], ['levitation', '飘浮', -1, 0xCEFFFF], ['luck', '幸运', 1, 0x59C106], ['unluck', '霉运', -1, 0xC0A44D], ['slow_falling', '缓降', 1, 0xF3CFB9], ['conduit_power', '潮涌能量', 1, 0x1DC2D1], ['dolphins_grace', '海豚的恩惠', 1, 0x88A3BE], ['bad_omen', '不祥之兆', 0, 0x0B6138], ['hero_of_the_village', '村庄英雄', 1, 0x44FF44], ['darkness', '黑暗', -1, 0x292721], ['trial_omen', '试炼之兆', 0, 0x16A6A6], ['raid_omen', '袭击之兆', 0, 0xDE4058], ['wind_charged', '蓄风', -1, 0xBDC9FF], ['weaving', '盘丝', -1, 0x78695A], ['oozing', '渗浆', -1, 0x99FFA3], ['infested', '寄生', -1, 0x8C9B8C], ['breath_of_the_nautilus', '鹦鹉螺之息', 1, 0x4AD7E7]];
+const EFFECT_LIST = [['speed', '速度', 1, 0x33EBFF], ['slowness', '缓慢', -1, 0x8BAFE0], ['haste', '急迫', 1, 0xD9C043], ['mining_fatigue', '挖掘疲劳', -1, 0x4A4217], ['strength', '力量', 1, 0xFFC700], ['instant_health', '瞬间治疗', 1, 0xF82423], ['instant_damage', '瞬间伤害', -1, 0xA9656A], ['jump_boost', '跳跃提升', 1, 0xFDFF84], ['nausea', '反胃', -1, 0x551D4A], ['regeneration', '生命恢复', 1, 0xCD5CAB], ['resistance', '抗性提升', 1, 0x9146F0], ['fire_resistance', '抗火', 1, 0xFF9900], ['water_breathing', '水下呼吸', 1, 0x98DAC0], ['invisibility', '隐身', 1, 0xF6F6F6], ['blindness', '失明', -1, 0x1F1F23], ['night_vision', '夜视', 1, 0xC2FF66], ['hunger', '饥饿', -1, 0x587653], ['weakness', '虚弱', -1, 0x484D48], ['poison', '中毒', -1, 0x87A363], ['wither', '凋零', -1, 0x736156], ['health_boost', '生命提升', 1, 0xF87D23], ['absorption', '伤害吸收', 1, 0x2552A5], ['saturation', '饱和', 1, 0xF82423], ['glowing', '发光', 0, 0x94A061], ['levitation', '飘浮', -1, 0xCEFFFF], ['luck', '幸运', 1, 0x59C106], ['unluck', '霉运', -1, 0xC0A44D], ['slow_falling', '缓降', 1, 0xF3CFB9], ['conduit_power', '潮涌能量', 1, 0x1DC2D1], ['dolphins_grace', '海豚的恩惠', 1, 0x88A3BE], ['bad_omen', '不祥之兆', 0, 0x0B6138], ['hero_of_the_village', '村庄英雄', 1, 0x44FF44], ['darkness', '黑暗', -1, 0x292721], ['trial_omen', '试炼之兆', 0, 0x16A6A6], ['raid_omen', '袭击之兆', 0, 0xDE4058], ['wind_charged', '蓄风', -1, 0xBDC9FF], ['weaving', '盘丝', -1, 0x78695A], ['oozing', '渗浆', -1, 0x99FFA3], ['infested', '寄生', -1, 0x8C9B8C], ['breath_of_the_nautilus', '鹦鹉螺之息', 1, 0x4AD7E7], ['freezing', '冰冻', -1, 0x9AD8F0]];
+// 怕冷的生物（vanilla #freeze_hurts_extra_types）
+const FREEZE_SENSITIVE = new Set(['blaze', 'magma_cube', 'strider']);
 const EFFECTS = {};
 EFFECT_LIST.forEach(([k, cn, kind, color], i) => {
   EFFECTS[k] = {
@@ -199,6 +201,12 @@ Object.assign(Living.prototype, {
           const p = 40 >> e.amp;
           if (p < 1 || e.dur % p === 0) this.hurt(1, {
             type: 'wither',
+            bypass: true
+          });
+        } else if (k === 'freezing') {
+          // 26.4: 冻伤按秒掉血；烈焰人 / 岩浆怪 / 炽足兽这类怕冷的受 5 倍
+          if (e.dur % 20 === 0) this.hurt(FREEZE_SENSITIVE.has(this.type) ? 5 : 1, {
+            type: 'freezing',
             bypass: true
           });
         } else if (k === 'hunger' && this.exhaust) this.exhaust(0.005 * (e.amp + 1));else if (k === 'saturation' && this === g.player && this.food !== undefined) {

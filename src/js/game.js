@@ -3871,7 +3871,7 @@ class Game {
       p.swing();
       return;
     }
-    if (def.key === 'snowball' || def.key === 'egg') {
+    if (def.key === 'snowball' || def.key === 'egg' || def.key === 'ice_ball') {
       const d = this.lookDir();
       const a = new Arrow(this, p.pos[0], p.pos[1] + p.eye() - 0.1, p.pos[2], [d[0] * 1.5, d[1] * 1.5, d[2] * 1.5], p);
       a.snowball = held.id;

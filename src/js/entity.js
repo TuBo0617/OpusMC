@@ -2524,10 +2524,13 @@ class Arrow extends Entity {
         if (part) {
           if (this.hitSet && this.hitSet.has(e)) continue;
           // a trident does 8 (impaling more on mobs in water); arrows by their speed
-          let dmg = this.snowball ? e.type === 'blaze' ? 3 : 0 : Math.ceil(Math.hypot(v[0], v[1], v[2]) * (this.baseDmg || 2));
+          const iceBall = !!this.snowball && !!ITEMS[this.snowball] && ITEMS[this.snowball].key === 'ice_ball';
+          // 26.4 冰球：2 点伤害、有击退、命中附加冰冻
+          let dmg = iceBall ? 2 : this.snowball ? e.type === 'blaze' ? 3 : 0 : Math.ceil(Math.hypot(v[0], v[1], v[2]) * (this.baseDmg || 2));
           if (this.trident) dmg = 8 + (e.inWater ? 2.5 * enchLevel(this.stack, 'impaling') : 0);
           if (this.fire > 0 && !this.snowball && !e.fireproof && e instanceof Living) e.fire = Math.max(e.fire || 0, 100);
           if (this.snowball) {
+            if (iceBall && e.addEffect) e.addEffect('freezing', 0, 100);
             this.breakSnowball();
           }
           if (e.parts) {
