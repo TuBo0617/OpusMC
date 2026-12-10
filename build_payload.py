@@ -415,9 +415,12 @@ def build_toy(html):
     page = page.replace('<head>', '<head><script id="opusmc-src">' + src_block.replace("</script>", "") + '</script>', 1)
     page = page.replace('</body>', '<script id="opusmc-loader">\n' + LOADER_JS + '</script>\n</body>', 1)
     files["index.html"] = page
-    # Toy 包里没有的几样可选资源：做成空占位，免得 404（emoji 图集 / 预设皮肤 / 方块状态 / 音效事件表）
+    # Toy 包里没有的几样可选资源：做成空占位，免得 404（emoji 图集 / 方块状态 / 音效事件表）
     files["js/emoji.webp"] = ""
-    files["js/skins_data.js"] = "/* Toy 包不带预设皮肤：Skins 拿不到就把列表当空（skins.js onerror/onload 都按 [] 处理） */\n"
+    # 预设皮肤有真实数据就带上（src/js/skins_data.js），没有才退回空占位
+    skins_path = os.path.join(SRC, "js", "skins_data.js")
+    files["js/skins_data.js"] = (open(skins_path, encoding="utf-8").read() if os.path.isfile(skins_path)
+                                 else "/* Toy 包不带预设皮肤：Skins 拿不到就把列表当空（skins.js onerror/onload 都按 [] 处理） */\n")
     files["js/vstates_data.js"] = "/* Toy 包不带原版方块状态表（只有导出存档时用） */\nwindow.VSTATES = window.VSTATES || {};\n"
     files["js/sound_events.js"] = "/* Toy 包不带音效事件表：没有它音效退回合成音 */\n"
     # 音效：把 sounds/sfx 下的 m4a 内联成 js/sounds.js（SOUND_EVENTS + SOUNDS.files），完全离线可用

@@ -235,6 +235,24 @@ def prefer_local_payload():
         pass
 
 
+def sync_skins():
+    """把 src/js/skins_data.js 同步进正在服务的包。
+
+    Release 包里的 js/skins_data.js 是空占位（上游不带预设皮肤），本地改了预设之后
+    光下载包是看不到的；这里每次启动都从源码覆盖一份，保持和服务的一致。
+    """
+    src = os.path.join(ROOT, "src", "js", "skins_data.js")
+    if not os.path.isfile(src):
+        return
+    dst = os.path.join(PKG_DIR, "js", "skins_data.js")
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        log("  预设皮肤：已同步 src/js/skins_data.js（%.1f KB）" % (os.path.getsize(src) / 1024))
+    except OSError as e:
+        log("  预设皮肤同步失败：%s" % e)
+
+
 def ensure_pkg(args):
     """确保 payload_pkg/ 就位：本地构建产物优先，其次 Release 包，必要时改品牌。"""
     if args.refetch:
@@ -260,6 +278,7 @@ def ensure_pkg(args):
                 with open(MARKER, "w", encoding="utf-8") as f:
                     f.write(REBRAND_TAG + "\n")
         prefer_local_payload()
+        sync_skins()
         return PKG_DIR
 
     # 2) 没有本地产物 → 用 Release 包
@@ -270,12 +289,14 @@ def ensure_pkg(args):
 
     if args.keep_brand:
         prefer_local_payload()
+        sync_skins()
         return PKG_DIR
 
     if not rebranded():
         log("首次运行：把游戏包里的品牌统一为 OpusMC（约需 10-20 秒）")
         rebrand_pkg()
     prefer_local_payload()
+    sync_skins()
     return PKG_DIR
 
 

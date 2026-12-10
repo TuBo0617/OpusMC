@@ -8,7 +8,8 @@ Toy 平台要求解压后每个文件都 ≤ 1 MB：payload.bin 是 gzip 过的�
 包里包含：
   index.html     加载器（带进度接管）
   payload.bin    整页（gzip）
-  js/*.js        几个可选资源的空占位（emoji 图集、预设皮肤、方块状态表、音效事件表）
+  js/skins_data.js  内置预设皮肤（来自 src/js/skins_data.js）
+  js/*.js        其余可选资源的空占位（方块状态表、音效事件表）
 
 用法：python3 pack_for_toy.py [--check]
 """
@@ -37,10 +38,15 @@ DIST_HOSTS = ["https://fastly.jsdelivr.net", "https://cdn.jsdelivr.net"]
 # 只保留 JS 占位：平台审核会把 .webp 当图片检查（0 字节的 emoji.webp 被判“图片超过大小限制”），
 # 所以不再提供 js/emoji.webp，游戏取不到它时自己改用系统 emoji。
 PLACEHOLDERS = {
-    "js/skins_data.js": "/* Toy: no preset skins */\n",
     "js/vstates_data.js": "/* Toy: no vanilla block states */\nwindow.VSTATES = window.VSTATES || {};\n",
     "js/sound_events.js": "/* Toy: no sound events */\n",
 }
+
+# 内置预设皮肤：src/js/skins_data.js 是唯一数据源，原样拷进包的 js/skins_data.js
+# （页面加载器会按需 <script src="js/skins_data.js">，所以它必须和 index.html 同目录）
+# 源文件缺失时退回空占位：游戏里只剩默认史蒂夫和「用本地皮肤图片」，不会报错
+SKINS_SRC = os.path.join(BASE, "src", "js", "skins_data.js")
+SKINS_STUB = "/* 没有预设皮肤：Skins 拿不到就把列表当空（skins.js onload/onerror 都按 [] 处理） */\n"
 
 
 def payload_source(raw):
@@ -110,6 +116,16 @@ def main():
     with open(os.path.join(OUT, "payload.src.js"), "w", encoding="utf-8") as f:
         f.write(src_js)
     print(f"包体地址: payload.{ver}.bin（{' + '.join(h for h in DIST_HOSTS)}），兜底 payload.bin")
+    # 预设皮肤：真实文件优先，缺失时才用空占位
+    if os.path.isfile(SKINS_SRC):
+        skins = open(SKINS_SRC, encoding="utf-8").read()
+        n_skins = len(re.findall(r"^\s*\{ id: '", skins, re.M))
+        print(f"预设皮肤: {n_skins} 个（{os.path.getsize(SKINS_SRC)/1024:.1f} KB）")
+    else:
+        skins = SKINS_STUB
+        print("预设皮肤: 没有 src/js/skins_data.js，写成空占位")
+    with open(os.path.join(OUT, "js", "skins_data.js"), "w", encoding="utf-8") as f:
+        f.write(skins)
     for name, data in PLACEHOLDERS.items():
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             f.write(data)
