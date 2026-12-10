@@ -3794,3 +3794,36 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
   Sound.ev('entity.ghastling.spawn', [x + 0.5, y, z + 0.5], 1, 1);
   spawnAt(g, 'happy_ghast', x + 0.5, y, z + 0.5, true);
 };
+
+// ---- 26.4 Deep Freeze: 冰锥与脆冰的行为（源码依据 IcicleBlock / BrittleIceBlock） --------------
+(() => {
+  // 冰锥：光照 5 以上，除基部外会断裂（BREAKS_IF_ABOVE_LIGHT_LEVEL = 4）
+  BLOCK_RANDOM_TICK.icicle = (g, x, y, z, id, m) => {
+    if (m === 0) return; // 基部不断
+    const w = g.world;
+    const light = Math.max(w.skyAt(x, y, z), w.blockLightAt(x, y, z));
+    if (light >= 5) w.setBlock(x, y, z, 0, 0);
+  };
+
+  // 脆冰：踩上去 24 tick 后塌掉（TICK_DELAY = 24）
+  const BRITTLE = new Map();
+  const _tick = Game.prototype.tick;
+  Game.prototype.tick = function () {
+    const r = _tick.apply(this, arguments);
+    try {
+      const g = this, w = g.world, p = g.player;
+      if (!w || !p || g.paused || g.state !== 'play') return r;
+      const x = Math.floor(p.pos[0]), y = Math.floor(p.pos[1] - 0.2), z = Math.floor(p.pos[2]);
+      if (w.getBlock(x, y, z) === BID.brittle_ice) {
+        const k = x + ',' + y + ',' + z;
+        let e = BRITTLE.get(k);
+        if (!e) BRITTLE.set(k, e = { t: 24 });
+        if (--e.t <= 0) {
+          w.setBlock(x, y, z, 0, 0);
+          BRITTLE.delete(k);
+        }
+      }
+    } catch (e) {}
+    return r;
+  };
+})();
