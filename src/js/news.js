@@ -19,11 +19,31 @@ const NewsBoard = {
   wood: null,
   seenV: null,
   autoId: '',
+  // 内置公告：这个分支没有账号体系和房间服务，公告板拿不到 /api/news，不塞一条就永远是空的
+  local: [{
+    id: 'v26.4-1',
+    title: '26.4Version1：Deep Freeze 与 Wilderness Bound',
+    at: Date.parse('2026-12-10T22:00:00+08:00'),
+    body: '本次更新同步到 Minecraft 26.4。\n' +
+      '\n【26.4 Deep Freeze】\n' +
+      '· 24 个新方块：浮冰砖、雕纹浮冰、雪砖、脆冰、冰晶、冰锥，以及方解石柱 / 磨制方解石 / 磨制方解石砖全套（含台阶、楼梯、墙）\n' +
+      '· 冰晶会发光（光照 4），冰锥有 10 个状态、可朝任意方向放置\n' +
+      '· 新生物「霜咬」：冰系僵尸，24 血，会投掷冰球，近战附加冰冻\n' +
+      '· 新物品「冰球」与新的状态效果「冰冻」（冻结满值后每 2 秒 1.5 点伤害）\n' +
+      '\n【26.3 Wilderness Bound】\n' +
+      '· 16 色羊毛与 16 色混凝土的台阶、楼梯，共 64 个方块\n' +
+      '\n【说明】\n' +
+      '· 所有方块贴图取自官方 26.4 客户端，不是重绘\n' +
+      '· 冰洞群系、唱片播放列表、改进雾效与键盘导航仍在制作中'
+  }],
   load() {
     try {
       const s = JSON.parse(localStorage.getItem('mcjs-news') || 'null');
       if (s && Array.isArray(s.list)) this.list = s.list;
     } catch (e) {}
+    // 本地公告总要有一条（服务端公告会排在它前面）
+    if (!this.list) this.list = [];
+    for (const it of this.local) if (!this.list.some(n => n && n.id === it.id)) this.list.unshift(it);
   },
   isSuper() {
     return typeof Account !== 'undefined' && Account.loggedIn && !!(Account.data && Account.data.super);
