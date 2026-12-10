@@ -1295,10 +1295,76 @@ Game.prototype.jukeboxPlay = function (pos, disc) {
     song,
     t0: this.tickCount
   };
+  j.disc = disc;
   this.jukeboxes.set(k, j);
+  this.jukeboxSignal(pos);
   for (let i = 0; i < 4; i++) this.particles.spawn('note', pos[0] + 0.5, pos[1] + 1.2, pos[2] + 0.5, 0, 0.05, 0, {
     col: [255, 80, 200]
   });
+};
+// 比较器要重新读一次（26.4：播放时输出这张唱片自己的 comparator_output）
+Game.prototype.jukeboxSignal = function (pos) {
+  const w = this.world,
+    id = w.getBlock(pos[0], pos[1], pos[2]);
+  if (!id) return;
+  w.notify(pos[0], pos[1], pos[2], id);
+  for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) w.notify(pos[0] + d[0], pos[1] + d[1], pos[2] + d[2], -1);
+};
+// ---- 26.4 唱片机的播放列表：正上方的箱子（含陷阱箱/铜箱/木桶）里的唱片按槽位轮播 ------------------
+// 箱子每一格是一张：播完一张与箱中下一张交换；箱里没有唱片就把这张重播；手动弹出跳到下一张。
+Game.prototype.jukeboxChest = function (pos) {
+  const w = this.world,
+    b = BLOCKS[w.getBlock(pos[0], pos[1] + 1, pos[2])];
+  if (!b || !(b.chestLike || b.key === 'barrel')) return null;
+  const c = typeof RS !== 'undefined' && RS.container ? RS.container(this, pos[0], pos[1] + 1, pos[2], false) : null;
+  return c && c.size ? c : null;
+};
+// 箱里的下一张唱片：按槽位顺序、跳过空槽和非唱片，走到头再绕回开头（原版的播放列表就是这样轮播的）
+Game.prototype.jukeboxNext = function (pos, after) {
+  const c = this.jukeboxChest(pos);
+  if (!c) return null;
+  const start = after === undefined || after < 0 ? 0 : (after + 1) % c.size;
+  for (let n = 0; n < c.size; n++) {
+    const i = (start + n) % c.size,
+      st = c.get(i);
+    if (st && st.count > 0 && discSong(st)) return {
+      c,
+      slot: i,
+      stack: st
+    };
+  }
+  return null;
+};
+// 播放结束 / 手动弹出：从箱子里换下一张进来；返回是否换成功。
+// 交换规则和原版一致：取箱里第一张唱片放进唱片机，把上一张放回它空出来的格子（放不下就丢在机子旁边）。
+Game.prototype.jukeboxAdvance = function (pos, current, fromSlot) {
+  const next = this.jukeboxNext(pos, fromSlot);
+  if (!next) return false;
+  const be = this.getBlockEntity(pos[0], pos[1], pos[2], 'jukebox'),
+    c = next.c;
+  if (!be) return false;
+  const take = {
+    ...next.stack,
+    count: 1
+  };
+  if (next.stack.count > 1) next.stack.count--;else c.set(next.slot, null);
+  if (current && current.count > 0) {
+    let placed = false;
+    if (!c.get(next.slot)) {
+      c.set(next.slot, current);
+      placed = true;
+    }
+    if (!placed) for (let i = 0; i < c.size && !placed; i++) if (!c.get(i)) {
+      c.set(i, current);
+      placed = true;
+    }
+    if (!placed) this.dropItem(pos[0] + 0.5, pos[1] + 1.1, pos[2] + 0.5, current);
+  }
+  be.disc = take;
+  this.jukeboxPlay(pos, take);
+  const j = this.jukeboxes.get(pos.join(','));
+  if (j) j.slot = next.slot; // 下一张从这里往后找
+  return true;
 };
 Game.prototype.jukeboxStop = function (pos) {
   const k = pos.join(','),
@@ -1315,9 +1381,12 @@ Game.prototype.jukeboxStop = function (pos) {
     if (t && !this.targetEntity && BLOCKS[t.id].key === 'jukebox' && !this.net) {
       const be = this.getBlockEntity(...t.pos, 'jukebox');
       if (be.disc) {
-        this.dropItem(t.pos[0] + 0.5, t.pos[1] + 1.1, t.pos[2] + 0.5, be.disc);
+        const was = be.disc;
         be.disc = null;
         this.jukeboxStop(t.pos);
+        this.jukeboxSignal(t.pos);
+        // 26.4：弹出后接上箱子里的下一张（箱里没有才真的空出来，唱片丢在地上）
+        if (!this.jukeboxAdvance(t.pos, was)) this.dropItem(t.pos[0] + 0.5, t.pos[1] + 1.1, t.pos[2] + 0.5, was);
         p.swing();
         return;
       }
@@ -1360,16 +1429,26 @@ Game.prototype.jukeboxStop = function (pos) {
   Game.prototype.tick = function (...args) {
     const r = _t.apply(this, args);
     if (!this.jukeboxes || !this.player) return r;
+    const ended = [];
     for (const [k, j] of this.jukeboxes) {
       if (BLOCKS[this.world.getBlock(j.x, j.y, j.z)].key !== 'jukebox') {
         this.jukeboxStop([j.x, j.y, j.z]);
         continue;
       }
       const d = Math.hypot(this.player.pos[0] - j.x - 0.5, this.player.pos[1] - j.y, this.player.pos[2] - j.z - 0.5);
-      if ((this.tickCount - j.t0) / 20 > j.song.length_in_seconds) j.playing = false;
-      if (j.playing && this.tickCount % 20 === 0 && d < 32) this.particles.spawn('note', j.x + 0.5, j.y + 1.2, j.z + 0.5, 0, 0.05, 0, {
+      // 26.4：播完和箱子里的下一张交换；箱里没有唱片就重播这一张。
+      // 换唱片会重写这个 Map（stop + set），所以放到循环外面做。
+      if ((this.tickCount - j.t0) / 20 > j.song.length_in_seconds) ended.push(j);
+      else if (j.playing && this.tickCount % 20 === 0 && d < 32) this.particles.spawn('note', j.x + 0.5, j.y + 1.2, j.z + 0.5, 0, 0.05, 0, {
         col: [Math.random() * 255 | 0, Math.random() * 255 | 0, Math.random() * 255 | 0]
       });
+    }
+    for (const j of ended) {
+      const pos = [j.x, j.y, j.z];
+      if (!this.jukeboxAdvance(pos, j.disc, j.slot)) {
+        const cur = this.jukeboxes.get(pos.join(','));
+        if (cur) cur.t0 = this.tickCount;
+      }
     }
     return r;
   };

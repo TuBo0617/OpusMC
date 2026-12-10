@@ -654,7 +654,10 @@ RS.analog = function (g, x, y, z) {
   if (k === 'beehive' || k === 'bee_nest') return +prop(id, m, 'honey_level') || 0;
   if (k === 'jukebox') {
     const be = g.blockEntities.get(rsKey(x, y, z));
-    return be && be.disc ? 1 : 0;
+    if (!be || !be.disc) return 0;
+    // 26.4：播放时输出这张唱片的 comparator_output（不播放时按有唱片算 1）
+    const j = g.jukeboxes && g.jukeboxes.get(x + ',' + y + ',' + z);
+    return j && j.playing && j.song ? j.song.comparator_output || 1 : 1;
   }
   return null;
 };
