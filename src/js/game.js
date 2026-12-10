@@ -94,7 +94,10 @@ class Game {
       maxFps: 0,
       vsync: true,
       graphics: 'fancy',
-      dynRes: false
+      dynRes: false,
+      // 26.4 的视频选项：两个独立开关（默认都开；Fast 预设关，Fancy/Fabulous 开）
+      improvedFog: true,
+      improvedTransparency: true
     }, saved); // maxFps 0 + VSync: the display's own rate
     // the shader level is 0 - 4 (关 ... 极限); an older version saved it as on / off (true): that is 高 now. Any
     // other value made the shader pack find no settings and every frame failed to draw
@@ -4536,8 +4539,11 @@ class Game {
       const t = Math.max(0, ld[0] / hl * Math.sign(sunDir[0] || 1)) * sunset[3];
       fog = fog.map((v, i) => v + (sunset[i] - v) * t);
     }
-    // the further you can see, the more the fog leans toward the sky colour
-    const kf = 1 - Math.pow(0.25 + 0.75 * rd / 32, 0.25);
+    // the further you can see, the more the fog leans toward the sky colour.
+    // 26.4 的「改进雾效」：融合得更彻底（地平线不再有一条色带），天空也反过来向雾靠拢（fogSky，见天空着色器）
+    const fogImp = this.settings.improvedFog !== false,
+      kfBase = 1 - Math.pow(0.25 + 0.75 * rd / 32, 0.25),
+      kf = fogImp ? Math.min(1, kfBase * 1.7) : kfBase;
     fog = fog.map((v, i) => v + (sky[i] - v) * kf);
     if (rain > 0) fog = fog.map(v => v * (1 - rain * 0.5));
     // terrain fog: a short band at the edge of the render distance (cylindrical)
@@ -4586,6 +4592,7 @@ class Game {
     sd *= 1 - rain * 5 / 16;
     const day = sd * 0.8 + 0.2;
     return this.dimEnv({
+      fogSky: fogImp ? 1 : 0,
       tick: this.worldTime + a,
       day,
       fogColor: fog,

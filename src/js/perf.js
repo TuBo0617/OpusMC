@@ -677,28 +677,36 @@ const PRESETS = {
     clouds: false,
     graphics: 'fast',
     shaders: 0,
-    dynRes: true
+    dynRes: true,
+    improvedFog: false,
+    improvedTransparency: false
   },
   medium: {
     renderDist: 8,
     resScale: 1,
     clouds: true,
     graphics: 'fast',
-    dynRes: true
+    dynRes: true,
+    improvedFog: false,
+    improvedTransparency: false
   },
   high: {
     renderDist: 12,
     resScale: 1,
     clouds: true,
     graphics: 'fancy',
-    dynRes: true
+    dynRes: true,
+    improvedFog: true,
+    improvedTransparency: true
   },
   ultra: {
     renderDist: 16,
     resScale: 1,
     clouds: true,
     graphics: 'fancy',
-    dynRes: false
+    dynRes: false,
+    improvedFog: true,
+    improvedTransparency: true
   }
 };
 // the preset this device gets: phones and tablets, integrated / software GPUs and few cores go lower

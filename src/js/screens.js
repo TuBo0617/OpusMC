@@ -1139,7 +1139,11 @@ class OptionsListScreen extends MenuScreen {
       tip: ['开：帧与显示器刷新同步，不撕裂', '关：帧率可超过刷新率（浏览器需带 --disable-gpu-vsync 启动才能显示出来）']
     }), bt(() => '动态分辨率：' + onoff(s.dynRes), own(() => s.dynRes = !s.dynRes), {
       tip: ['显卡跟不上时自动降低渲染分辨率（最低 50%），恢复后再调回']
-    }), bt(() => '云：' + (s.clouds ? '高品质' : '关'), own(() => s.clouds = !s.clouds)), sl(() => '亮度：' + (s.gamma < 0.01 ? '昏暗' : s.gamma > 0.99 ? '明亮' : Math.round(s.gamma * 100) + '%'), s.gamma, v => s.gamma = v), bt(() => '界面尺寸：' + (s.guiScale || '自动'), () => {
+    }), bt(() => '云：' + (s.clouds ? '高品质' : '关'), own(() => s.clouds = !s.clouds)), bt(() => '改进雾效：' + onoff(s.improvedFog !== false), own(() => s.improvedFog = !(s.improvedFog !== false)), {
+      tip: ['雾色在地平线处与天空融合，远处的山不再顶着一层色带', '和「改进透明」各管各的；流畅画质下默认关']
+    }), bt(() => '改进透明：' + onoff(s.improvedTransparency !== false), own(() => s.improvedTransparency = !(s.improvedTransparency !== false)), {
+      tip: ['半透明方块、水与云跟雾一起淡出', '两个都开时云也融进雾里；流畅画质下默认关']
+    }), sl(() => '亮度：' + (s.gamma < 0.01 ? '昏暗' : s.gamma > 0.99 ? '明亮' : Math.round(s.gamma * 100) + '%'), s.gamma, v => s.gamma = v), bt(() => '界面尺寸：' + (s.guiScale || '自动'), () => {
       s.guiScale = (s.guiScale + 1) % 5;
       setTimeout(() => g.ui.resize(), 0);
     }), fsSupported() ? bt(() => '全屏：' + onoff(!!fsElement()), () => toggleFullscreen()) : bt('全屏：不支持', () => {}, {

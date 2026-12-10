@@ -107,13 +107,14 @@ out vec2 v_p;
 void main(){ v_p = P[gl_VertexID]; gl_Position = vec4(P[gl_VertexID], 0.9999, 1.0); }`;
 const SKY_FS = `#version 300 es
 precision highp float;
-uniform mat4 u_invVP; uniform vec3 u_sky; uniform vec3 u_fogColor; uniform vec3 u_sunDir; uniform vec4 u_sunset; uniform vec3 u_void; uniform float u_voidOn;
+uniform mat4 u_invVP; uniform vec3 u_sky; uniform vec3 u_fogColor; uniform vec3 u_sunDir; uniform vec4 u_sunset; uniform vec3 u_void; uniform float u_voidOn; uniform float u_fogSky;
 in vec2 v_p; out vec4 o;
 void main(){
   vec4 a = u_invVP * vec4(v_p, 1.0, 1.0);
   vec3 d = normalize(a.xyz / a.w);
   float h = d.y;
-  vec3 c = mix(u_fogColor, u_sky, smoothstep(0.0, 0.45, h));
+  // u_fogSky: 1 = 改进雾效开，雾色往上吃得更深（天空与地形在远处连成一片）
+  vec3 c = mix(u_fogColor, u_sky, smoothstep(0.0, mix(0.45, 0.78, u_fogSky), h));
   // vanilla only draws the dark lower sky when the camera is below the horizon height (y 63)
   if (h < 0.0 && u_voidOn > 0.5) c = mix(u_fogColor, u_void, smoothstep(-0.12, -0.6, h));
   // sunrise / sunset glow
@@ -2117,6 +2118,7 @@ void main(){ vec2 v_uv = vec2(0.53, 0.53); o = texture(u_tex, vec3(v_uv, float(u
     gl.uniformMatrix4fv(S.u.u_invVP, false, inv);
     gl.uniform3fv(S.u.u_sky, env.skyColor);
     gl.uniform3fv(S.u.u_fogColor, env.fogColor);
+    gl.uniform1f(S.u.u_fogSky, env.fogSky || 0);
     gl.uniform3fv(S.u.u_sunDir, env.sunDir);
     gl.uniform4fv(S.u.u_sunset, env.sunset);
     gl.uniform3fv(S.u.u_void, env.voidColor);
@@ -2329,6 +2331,8 @@ void main(){ vec2 v_uv = vec2(0.53, 0.53); o = texture(u_tex, vec3(v_uv, float(u
       g = typeof window !== 'undefined' ? window.game : null;
     let fogN = cr * 0.45,
       fogF = cr;
+    // 改进雾效 + 改进透明都开：云也往雾里化开（只开雾效时云保持原样，和原版 26.4 的行为一致）
+    if (g && g.settings && g.settings.improvedFog !== false && g.settings.improvedTransparency !== false) fogN = cr * 0.22;
     if (g && g.renderer === this && (g.headInWater || g.headInLava || g.headInPowder) || env.fogFar < this.renderDist * 16 - 1) {
       const dy = Math.max(0, cy - camY, camY - cy - 4),
         F = env.fogFar,
