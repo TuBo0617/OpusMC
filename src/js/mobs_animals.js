@@ -3902,6 +3902,7 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
         w = g.world;
       if (!w || !g.player || g.paused || g.state !== 'play') return r;
       now++;
+      const p = g.player;
       // 站在脆冰上的实体：玩家 + 生物（霜咬免疫；创造飞行/旁观不算）
       const check = e => {
         if (!e || e.dead || e.deathTime > 0) return;
@@ -3921,6 +3922,20 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
       check(g.player);
       for (const e of g.entities) check(e);
       for (const [k, e] of brittle) if (e.t <= now) step(g, k, e);
+      // 26.3 的书架蘑菇：踩上去轻轻弹一下（短冷却，不然就成蹦床了）
+      // 26.3 的书架蘑菇：没有碰撞箱，人从它中间穿过、落在它那一格时轻轻弹起（带音效）
+      const fx = Math.floor(p.pos[0]),
+        fy = Math.floor(p.pos[1] - 0.05),
+        fz = Math.floor(p.pos[2]),
+        // 先看脚所在的那一格（蘑菇没有碰撞箱，人是站在它中间的），再往下看一格
+        fb = BLOCKS[w.getBlock(fx, fy + 1, fz)] || BLOCKS[w.getBlock(fx, fy, fz)];
+      const grounded = !!p.onGround;
+      if (fb && fb.shroom && grounded && p.wasAir) {
+        p.vel[1] = 0.2;
+        p.onGround = false;
+        Sound.block('step', 'grass', [fx + 0.5, fy, fz + 0.5]);
+      }
+      p.wasAir = !grounded;
     } catch (e) {}
     return r;
   };

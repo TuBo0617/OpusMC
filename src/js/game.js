@@ -4057,6 +4057,11 @@ class Game {
         }, tb.key === 'moss_block' ? 'moss_patch_bonemeal' : 'pale_moss_patch_bonemeal', r, [x, y + 1 + R.minY, z]);
         ok = true;
       }
+      // 26.3 的书架蘑菇：小态催成大态
+      else if (tb && tb.shroom && tst && tst.size === 'small') {
+        w.setMeta(x, y, z, Features.withProp(t.id, w.getMeta(x, y, z), 'size', 'large'));
+        ok = true;
+      }
       // seagrass with water above grows tall (SeagrassBlock)
       else if (tb && tb.key === 'seagrass' && w.getBlock(x, y + 1, z) === WATER && BID.tall_seagrass !== undefined) {
         this.tallSeagrass(x, y, z);

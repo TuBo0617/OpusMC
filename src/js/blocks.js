@@ -1914,6 +1914,28 @@ CUSHIONS.forEach(([c, cn], i) => {
     X: 'hay_block'
   }]);
 }
+// 26.3 的书架蘑菇：小 / 大两态（骨粉催熟），长在树干或地上；大态挖掉给两个蘑菇；踩上去会轻轻弹一下
+if (ASSETS.tiles.shelf_mushroom_small !== undefined) {
+  const sm = defBlock(2218, 'shelf_mushroom', '书架蘑菇', {
+    shape: SH_CROSS,
+    texFn: (f, m) => ASSETS.tiles[m ? 'shelf_mushroom_large' : 'shelf_mushroom_small'],
+    solid: false,
+    needsSupport: true,
+    hardness: 0.1,
+    sound: 'grass',
+    shroom: true
+  });
+  // defBlock 只保留它认识的字段：shroom 标记（骨粉、踩踏弹跳）手动补
+  sm.shroom = true;
+  sm.states = [{
+    size: 'small'
+  }, {
+    size: 'large'
+  }];
+  sm.drops = m => m ? [['shelf_mushroom', 2]] : [['shelf_mushroom', 1]];
+  // 一个书架蘑菇 + 碗 → 蘑菇煲
+  if (self.RECIPE_DATA && ITEM_KEY.bowl !== undefined) self.RECIPE_DATA.crafting.push(['l', 'mushroom_stew', 1, ['shelf_mushroom', 'bowl']]);
+}
 
 if (BID.brittle_ice !== undefined) {
   const b = BLOCKS[BID.brittle_ice];
