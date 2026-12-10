@@ -1100,7 +1100,9 @@ class OptionsListScreen extends MenuScreen {
     });
     const onoff = v => v ? '开' : '关';
     // vanilla accessibility: how much flying, sprinting and drawing a bow change the field of view
-    if (this.page === 'access') return [sl(() => {
+    if (this.page === 'access') return [bt(() => '旁白：' + onoff(s.narration !== false), () => s.narration = !(s.narration !== false), {
+      tip: ['用键盘操作界面（Tab 切槽组、方向键移动、Enter 点击）时，把当前槽位念出来', '用浏览器自带的语音合成，系统里要有中文语音']
+    }), sl(() => {
       var _s$fovEffects, _s$fovEffects2;
       return '视场角效果：' + (((_s$fovEffects = s.fovEffects) !== null && _s$fovEffects !== void 0 ? _s$fovEffects : 1) > 0 ? Math.round(((_s$fovEffects2 = s.fovEffects) !== null && _s$fovEffects2 !== void 0 ? _s$fovEffects2 : 1) * 100) + '%' : '关');
     }, (_s$fovEffects3 = s.fovEffects) !== null && _s$fovEffects3 !== void 0 ? _s$fovEffects3 : 1, v => s.fovEffects = Math.round(v * 20) / 20, true)];

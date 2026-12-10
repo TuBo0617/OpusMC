@@ -97,7 +97,9 @@ class Game {
       dynRes: false,
       // 26.4 的视频选项：两个独立开关（默认都开；Fast 预设关，Fancy/Fabulous 开）
       improvedFog: true,
-      improvedTransparency: true
+      improvedTransparency: true,
+      // 26.4 的旁白：键盘导航时把槽位念出来
+      narration: true
     }, saved); // maxFps 0 + VSync: the display's own rate
     // the shader level is 0 - 4 (关 ... 极限); an older version saved it as on / off (true): that is 高 now. Any
     // other value made the shader pack find no settings and every frame failed to draw

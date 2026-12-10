@@ -1480,6 +1480,22 @@ class UI {
 // ---------------------------------------------------------------------------
 // Container screen base (slot handling, MC click semantics)
 // ---------------------------------------------------------------------------
+// ---- 26.4: 旁白（键盘导航时把焦点槽位念出来；浏览器自带的 speechSynthesis，没有就安静） ----
+const Narrator = {
+  speak(text) {
+    try {
+      const g = typeof game !== 'undefined' ? game : null;
+      if (g && g.settings && g.settings.narration === false) return;
+      if (!text || typeof speechSynthesis === 'undefined') return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN';
+      u.rate = 1.25;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+};
+
 class ContainerScreen {
   constructor(game, bg, w, h, title) {
     this.game = game;
@@ -1525,6 +1541,118 @@ class ContainerScreen {
     for (const s of this.slots) if (mx >= this.x + s.x - 1 && mx < this.x + s.x + 17 && my >= this.y + s.y - 1 && my < this.y + s.y + 17) return s;
     return null;
   }
+  // ---- 26.4: 键盘导航（Tab 切槽组、方向键组内移动、Enter/Space 左键、Ctrl+Enter 右键、Shift+Enter 快速移动） ----
+  // 原版 AbstractContainerScreen 的键盘槽位导航；焦点会念出来（Narrator）
+  kbList() {
+    return this.slots.filter(s => !s.trash);
+  }
+  kbGroupsOf() {
+    // 按槽位出现的顺序分组（合成格 → 产物 → 盔甲 → 背包 → 快捷栏 …），Tab 就按这个顺序切
+    const out = [],
+      seen = new Map();
+    for (const s of this.kbList()) {
+      const n = s.group || 'container';
+      let g = seen.get(n);
+      if (!g) seen.set(n, g = []);
+      g.push(s);
+    }
+    for (const g of seen.values()) out.push(g);
+    return out;
+  }
+  kbRows(list) {
+    const ys = [...new Set(list.map(s => s.y))].sort((a, b) => a - b);
+    return ys.map(y => list.filter(s => s.y === y).sort((a, b) => a.x - b.x));
+  }
+  kbFocus(slot, silent) {
+    if (!slot) return;
+    this._kbSlot = slot;
+    const grp = this.kbGroupsOf().find(g => g.includes(slot)) || this.kbList();
+    const rows = this.kbRows(grp);
+    let r = -1,
+      c = -1;
+    rows.forEach((row, ri) => {
+      const ci = row.indexOf(slot);
+      if (ci >= 0) {
+        r = ri;
+        c = ci;
+      }
+    });
+    this._kb = {
+      grp,
+      rows,
+      r: Math.max(0, r),
+      c: Math.max(0, c)
+    };
+    if (!silent) this.kbSay(slot);
+    Sound.init();
+    try { Sound.click(); } catch (e) {}
+  }
+  kbSay(slot) {
+    const st = slot && slot.get();
+    const name = st ? (ITEMS[st.id] && ITEMS[st.id].cn || '物品') + (st.count > 1 ? ' ' + st.count + ' 个' : '') : '空';
+    const k = this._kb;
+    const pos = k ? '，第 ' + (k.r + 1) + ' 行第 ' + (k.c + 1) + ' 列，共 ' + k.rows.length + ' 行' : '';
+    const hint = slot && slot.output ? '，按回车取出' : slot && slot.accept ? '，可放入' : '';
+    Narrator.speak(name + pos + hint);
+  }
+  kbCycle(dir) {
+    const groups = this.kbGroupsOf();
+    if (!groups.length) return;
+    const cur = this._kb ? groups.findIndex(g => g[0] === this._kb.grp[0]) : -1;
+    const i = (cur + (dir > 0 ? 1 : groups.length - 1)) % groups.length;
+    this.kbFocus(groups[i][0]);
+  }
+  kbMove(key) {
+    if (!this._kb) this.kbFocus(this.kbList()[0]);
+    const k = this._kb;
+    let {
+      r,
+      c
+    } = k;
+    if (key === 'ArrowLeft') c--;
+    else if (key === 'ArrowRight') c++;
+    else if (key === 'ArrowUp') r--;
+    else if (key === 'ArrowDown') r++;
+    if (r < 0) r = k.rows.length - 1;
+    if (r >= k.rows.length) r = 0;
+    const row = k.rows[r] || k.rows[0];
+    if (!row) return;
+    if (c < 0) c = row.length - 1;
+    if (c >= row.length) c = 0;
+    this.kbFocus(row[c]);
+  }
+  kbClick(ui, button, shift) {
+    const s = this._kbSlot;
+    if (!s) return;
+    const mx = this.x + s.x + 8,
+      my = this.y + s.y + 8;
+    const ox = ui.mouse.x,
+      oy = ui.mouse.y;
+    this.lastClick = null; // 键盘的一次回车就是一次点击，不该被当成连点（收集）
+    ui.mouse.x = mx;
+    ui.mouse.y = my;
+    this.mouseDown(ui, mx, my, button, shift);
+    if (this.mouseUp) this.mouseUp(ui, mx, my, button);
+    ui.mouse.x = ox;
+    ui.mouse.y = oy;
+    this.kbSay(s);
+  }
+  kbKey(ui, ev) {
+    const k = ev.key;
+    if (!['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(k)) return false;
+    if (!this.kbList().length) return false;
+    if (k === 'Tab') {
+      this.kbCycle(ev.shiftKey ? -1 : 1);
+      return true;
+    }
+    if (!this._kbSlot || !this._kb) this.kbFocus(this.kbList()[0]);
+    if (k.startsWith('Arrow')) {
+      this.kbMove(k);
+      return true;
+    }
+    if (ev.ctrlKey || ev.metaKey) this.kbClick(ui, 2, false);else if (ev.shiftKey) this.kbClick(ui, 0, true);else this.kbClick(ui, 0, false);
+    return true;
+  }
   drawBase(ui) {
     var _this$titleX;
     ui.dim(0.6);
@@ -1533,6 +1661,7 @@ class ContainerScreen {
   }
   drawSlots(ui) {
     const hov = this.slotAt(ui.mouse.x, ui.mouse.y);
+    const kb = this._kbSlot;
     for (const s of this.slots) {
       const st = s.get();
       if (!st && s.emptyIcon) {
@@ -1544,6 +1673,11 @@ class ContainerScreen {
       if (s === hov || this.dragSlots && this.dragSlots.has(s)) {
         ui.ctx.fillStyle = 'rgba(255,255,255,0.5)';
         ui.ctx.fillRect(this.x + s.x, this.y + s.y, 16, 16);
+      }
+      if (s === kb) {
+        ui.ctx.strokeStyle = '#ffffff';
+        ui.ctx.lineWidth = 2;
+        ui.ctx.strokeRect(this.x + s.x - 2, this.y + s.y - 2, 20, 20);
       }
     }
     if (hov && hov.get() && !ui.cursor) ui.tooltip(ui.tipLines(hov.get()), ui.mouse.x, ui.mouse.y);
@@ -1799,6 +1933,11 @@ class ContainerScreen {
   // the hotbar keys, swap-with-offhand and drop as bound (按键绑定), like vanilla's AbstractContainerScreen
   // (checkHotbarKeyPressed, keyDrop) - they were 1-9 and Q whatever the bindings said, and no offhand key
   key(ui, ev) {
+    // 26.4 的 Repeat Recipe（默认 R）：合成台里一次回车摆回上一次的材料
+    if (this.repeatRecipe && (ev.code === 'KeyR' || ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (this.repeatRecipe()) return true;
+    }
+    if (this.kbKey(ui, ev)) return true;
     const acts = bindingsFor(this.game, ev.code);
     if (acts.includes('inventory')) return false; // (closes the screen first, as vanilla: main.js)
     const hb = acts.find(a => a.startsWith('hotbar.'));
@@ -2202,6 +2341,10 @@ class CraftingScreen extends ContainerScreen {
   }
   consume() {
     const r = this.result;
+    // 26.4 的 Repeat Recipe（R）：记住这一次摆的是什么，下次一键再摆一遍
+    if (r) this.lastGrid = this.grid.map(s => s && {
+      id: s.id
+    });
     for (let i = 0; i < this.grid.length; i++) {
       const s = this.grid[i];
       if (s) {
@@ -2215,6 +2358,39 @@ class CraftingScreen extends ContainerScreen {
     }
     if (r) this.game.onCraft(r.id, r.count);
     this.changed();
+  }
+  // Repeat Recipe：把上一次合成的材料从背包里再摆一遍（缺什么就少摆什么）
+  repeatRecipe() {
+    if (!this.lastGrid) return false;
+    const inv = this.game.player.inv,
+      pull = id => {
+        for (const i of [...Array(36)].map((_, k) => k)) {
+          const st = inv.slots[i];
+          if (st && st.id === id) {
+            st.count--;
+            if (!st.count) inv.slots[i] = null;
+            return true;
+          }
+        }
+        return false;
+      };
+    let any = false;
+    for (let i = 0; i < this.grid.length; i++) {
+      const want = this.lastGrid[i];
+      if (!want) continue;
+      const cur = this.grid[i];
+      if (cur && cur.id === want.id) continue;
+      if (cur) continue; // 格子里有别的东西：不硬塞
+      if (pull(want.id)) {
+        this.grid[i] = makeStack(want.id, 1);
+        any = true;
+      }
+    }
+    if (any) {
+      this.changed();
+      Sound.click();
+    }
+    return any;
   }
   draw(ui) {
     const b = this.bookBtn,
