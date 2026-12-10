@@ -112,6 +112,12 @@
             for (let i = c.quartBiomes.length; i < q.length; i++) q[i] = q[i - 16];
             c.quartBiomes = q;
           }
+          // 状态位另走一条稀疏通道：整块 meta 数组太大（每区块 98 KB），只在有非零状态时才发
+          // （26.4 的冰锥靠 meta 变形状，冰洞是在生成阶段写进去的，见 worldgen.js 的 iceCaves）
+          let im = null;
+          for (let i = 0; i < c.meta.length; i++) if (c.meta[i]) {
+            (im || (im = [])).push(i, c.meta[i]);
+          }
           const msg = {
             type: 'chunk',
             cx: m.cx,
@@ -121,6 +127,7 @@
             qb: c.quartBiomes,
             hm: c.heightmap,
             sb,
+            im: im ? Int32Array.from(im) : null,
             ms: [t1 - t0, t2 - t1, performance.now() - t2]
           };
           if (warn) msg.warn = warn;
@@ -130,6 +137,7 @@
             msg.sx = sx;
             tr.push(c.meta.buffer);
           }
+          if (msg.im) tr.push(msg.im.buffer);
           post(msg, tr);
         } else if (m.type === 'locate') {
           await SG.ready;

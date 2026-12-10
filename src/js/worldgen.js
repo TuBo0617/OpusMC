@@ -10,6 +10,38 @@
 //         NormalNoise, BlendedNoise, SimplexNoise).
 // ---------------------------------------------------------------------------
 const WG = {};
+
+// ---- 26.4 Deep Freeze: 冰洞群系 -------------------------------------------------------------------
+// 26.2 的 worldgen 数据里没有 ice_caves（66 个群系：有 lush/dripstone/sulfur caves），这里以滴水石洞穴
+// 为模板补一份：温度 0、有降水、洞穴刷怪表留空（霜咬由 spawning.js 的补丁按群系名注入）。冰锥与冰面不在
+// 地物阶段放，而是在生成阶段直接写进方块数组（见下面的 Generator.iceCaves）。名字排在 biome_order 末尾，
+// 老存档的群系 id 不受影响。
+(function addIceCaves() {
+  const D = typeof self !== 'undefined' && self.WG_DATA;
+  if (!D || !D.biome || !D.biome.dripstone_caves || D.biome.ice_caves) return;
+  const b = JSON.parse(JSON.stringify(D.biome.dripstone_caves));
+  b.temperature = 0;
+  b.downfall = 0.5;
+  b.has_precipitation = true;
+  b.effects = {
+    water_color: '#3d7dd8'
+  };
+  b.attributes = {
+    'minecraft:visual/sky_color': '#b8d9ff',
+    'minecraft:visual/fog_color': '#cfe6ff'
+  };
+  // 地物槽（0..10）：只留紫水晶洞和发光地衣；冰锥与冰面在生成阶段直接写（worldgen.js 的 iceCaves：
+  // 走 Features.decorate 那条线时写进去的方块会被后到的区块数据盖掉），所以不放 large_icicle / ice_cave_floor
+  b.features[2] = ['minecraft:amethyst_geode'];
+  b.features[5] = [];
+  b.features[7] = [];
+  b.features[9] = ['minecraft:glow_lichen'];
+  for (const k of ['monster', 'creature', 'water_creature', 'water_ambient', 'underground_water_creature', 'axolotls']) b.spawners[k] = [];
+  D.biome.ice_caves = b;
+  D.biome_cn.ice_caves = '冰洞';
+  D.biome_order.push('ice_caves');
+
+})();
 (function () {
   // ---- 64-bit integers as (hi, lo) int32 pairs ----------------------------------------------
   // Functions return their result through RH / RL to avoid allocations in hot paths.
@@ -1837,7 +1869,8 @@ const WG = {};
     peaks(span(0.56666666, 0.7666667));
     high(span(0.7666667, 0.93333334));
     mid(span(0.93333334, 1));
-    // underground
+    // underground（冰洞排在最前：寒冷地区的地下优先算它）
+    under(span(-1, -0.62), span(-1, 0.1), farC, FULL, FULL, 0, 'ice_caves');
     under(FULL, FULL, span(0.8, 1), FULL, FULL, 0, 'dripstone_caves');
     under(FULL, span(0.7, 1), FULL, FULL, FULL, 0, 'lush_caves');
     bottom(FULL, FULL, FULL, S2(E[0], E[1]), FULL, 0, 'deep_dark');
@@ -2535,6 +2568,11 @@ const WG = {};
       }
       this.buildSurface(cx, cz, blocks, hm, qb);
       if (WG.carveChunk && this.data.configured_carver) WG.carveChunk(this, cx, cz, blocks, aq);
+      this._qb = qb;
+      this._meta = meta;
+      this.iceCaves(cx, cz, blocks, hm);
+      this._qb = null;
+      this._meta = null;
       rs.endChunk();
       for (let i = 0; i < 256; i++) {
         let iy = H - 1;
@@ -2547,6 +2585,73 @@ const WG = {};
         quartBiomes: qb,
         heightmap: hm
       };
+    }
+    // ---- 26.4: 冰洞的地表（在 worker 里直接写进方块数组） ----------------------------------------------
+    // 洞穴群系的地物走 Features.decorate 那条线时，写进去的方块会被后到的区块数据盖掉（冰洞试过，211 次
+    // 写入全部丢了；矿石那种老群系不受影响）。所以在生成阶段直接改 blocks：
+    //   * 天花板下面挂冰锥（2-5 格，base/frustum/middle/tip）
+    //   * 洞穴地面铺浮冰/冰，偶尔一层雪
+    // 只处理冰洞群系的 4×4×4 格，其它群系原样。
+    iceCaves(cx, cz, blocks, hm) {
+      const pal = this.pal,
+        IC = pal.icicle,
+        PACK = pal.packed_ice,
+        ICE = pal.ice,
+        SNOW = pal.snow;
+      const idx = this.biomeIdx.get('ice_caves'),
+        biomes = this._qb,
+        meta = this._meta;
+      if (IC === undefined || PACK === undefined || idx === undefined || !biomes) return;
+      const minY = this.minY,
+        H = this.height,
+        QY = H >> 2;
+      let s0 = (Math.imul(cx, 341873128) ^ Math.imul(cz, 132897987) ^ 0x5f356495) | 0;
+      const rnd = () => {
+        s0 ^= s0 << 13;
+        s0 ^= s0 >>> 17;
+        s0 ^= s0 << 5;
+        return (s0 >>> 0) / 4294967296;
+      };
+      const biomeAt = (lx, iy, lz) => {
+        const qy = ((iy + minY) >> 2) - (minY >> 2);
+        if (qy < 0 || qy >= QY) return -1;
+        return biomes[(qy * 4 + (lz >> 2)) * 4 + (lx >> 2)];
+      };
+      const put = (lx, iy, lz, id, m) => {
+        if (iy < 0 || iy >= H) return;
+        const i = iy << 8 | lz << 4 | lx;
+        blocks[i] = id;
+        if (meta) meta[i] = m;
+      };
+      for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+        let runTop = -1;
+        for (let iy = H - 1; iy >= 0; iy--) {
+          if (blocks[iy << 8 | lz << 4 | lx] === 0) {
+            if (runTop < 0) runTop = iy;
+            if (iy > 0) continue;
+          }
+          if (runTop < 0) continue;
+          const yBot = iy + 1,
+            len = runTop - yBot + 1;
+          // 只在地表以下（不然会在草地上铺冰、在树下挂冰锥）
+          const surf = hm ? hm[lz << 4 | lx] : 0,
+            under = y => !surf || y < surf - 3;
+          // 天花板下的冰锥
+          if (runTop + 1 < H && under(runTop + minY) && biomeAt(lx, runTop, lz) === idx && len >= 2 && rnd() < 0.18) {
+            const L = Math.min(len, 2 + (rnd() * 4 | 0));
+            for (let k = 0; k < L; k++) {
+              const th = k === 0 ? 0 : k === L - 1 ? 6 : k === L - 2 ? 2 : 4; // base/tip/frustum/middle（朝下）
+              put(lx, runTop - k, lz, IC, th);
+            }
+          }
+          // 洞穴地面：浮冰 / 冰，偶尔一层雪
+          if (yBot - 1 >= 0 && under(yBot + minY) && biomeAt(lx, yBot, lz) === idx && rnd() < 0.35) {
+            put(lx, yBot - 1, lz, rnd() < 0.6 ? PACK : ICE, 0);
+            if (SNOW !== undefined && rnd() < 0.25) put(lx, yBot, lz, SNOW, 0);
+          }
+          runTop = -1;
+        }
+      }
     }
     buildSurface(cx, cz, blocks, hm, qb) {
       const X = this.ctx,

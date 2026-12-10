@@ -1262,6 +1262,7 @@ Game.prototype.genReceive = function (m) {
       hm: m.hm,
       sb: m.sb,
       meta: m.meta,
+      im: m.im,
       sx: m.sx
     };
     const tr = [m.blocks.buffer];
@@ -1276,6 +1277,7 @@ Game.prototype.genReceive = function (m) {
   }
   if (w.chunks.has(k) || w.proto.has(k)) return;
   const ch = Chunk.from(m.cx, m.cz, m.blocks, m.sx ? m.meta : null);
+  if (m.im) for (let i = 0; i < m.im.length; i += 2) ch.setM(m.im[i], m.im[i + 1]);
   ch.qb = m.qb;
   ch.hm = m.hm;
   if (m.sx) {
