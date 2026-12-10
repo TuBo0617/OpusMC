@@ -272,7 +272,7 @@ class ZombieKind extends Humanoid {
       c.face = Math.atan2(-(t.pos[0] - this.pos[0]), -(t.pos[2] - this.pos[2]));
       this.charging = true;
       if (this.attackCd <= 0) {
-        this.attackCd = 40;
+        this.attackCd = this.rangedInterval();
         this.charging = false;
         const [vx, vy, vz, l] = lookVec(this, t);
         const tr = typeof ThrownTrident !== 'undefined' ? new ThrownTrident(this.game, this.pos[0], this.pos[1] + this.h * 0.85, this.pos[2], [vx * 1.6, vy * 1.6 + l * 0.01, vz * 1.6], this, makeStack('trident', 1)) : new Arrow(this.game, this.pos[0], this.pos[1] + this.h * 0.85, this.pos[2], [vx * 1.6, vy * 1.6, vz * 1.6], this);
@@ -379,7 +379,15 @@ class Frostbite extends ZombieKind {
   }
   melee(t) {
     super.melee(t);
-    if (t.addEffect) t.addEffect('freezing', 0, 140);
+    // 官方 FREEZING_TICKS_ON_MELEE = 60（3 秒）
+    if (t.addEffect) t.addEffect('freezing', 0, 60);
+  }
+  // 官方 getRangedAttackIntervalMin/Max：普通 20-40、简单 60、困难 15-30
+  rangedInterval() {
+    const d = this.game.difficulty;
+    if (d <= 1) return 60;            // 和平/简单
+    if (d >= 3) return 15 + Math.random() * 16;
+    return 20 + Math.random() * 21;
   }
   texKey(r) {
     return r.etex(this.D.tex2 + (this.baby ? '_baby' : ''));
@@ -390,10 +398,10 @@ ZD('frostbite', 'entity/zombie/frostbite', {
   layer: 'zombie#main',
   outer: 'entity/zombie/frostbite_outer_layer',
   outerBaby: true,
-  burns: false,
   T: {
     cn: '霜咬',
-    hp: 20,
+    hp: 24,
+    speed: 0.21,
     cat: 'monster',
     passive: false,
     hostile: true,

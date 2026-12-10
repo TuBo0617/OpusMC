@@ -97,13 +97,13 @@ shaped('snow_brick_stairs', '雪砖楼梯', 'stairs', 'snow_bricks', { hardness:
 shaped('snow_brick_wall', '雪砖墙', 'wall', 'snow_bricks', { hardness: 0.3, sound: 'snow', tool: 'shovel', needsTool: true });
 
 // 脆冰：踩上去会碎，只有精准采集能拿到（这里不给掉落）
-cube('brittle_ice', '脆冰', 'brittle_ice', { hardness: 0.5, sound: 'glass', tool: 'pickaxe', drop: 'none' });
+cube('brittle_ice', '脆冰', 'brittle_ice', { hardness: 0.5, sound: 'glass', tool: 'pickaxe', drop: 'none', slip: 0.98 });
 
 // 冰晶：紫水晶簇的模型换冰蓝贴图
 blockModels.ice_crystal = cloneEntry('amethyst_cluster', { amethyst_cluster: 'ice_crystal' }, 'ice_crystal');
 blocks.push({
   key: 'ice_crystal', cn: '冰晶', id: nextId++, kind: 'model', particle: 'ice_crystal',
-  hardness: 0.3, sound: 'glass', tool: 'pickaxe', nonsolid: true, cutout: true, light: 7,
+  hardness: 1.5, sound: 'glass', tool: 'pickaxe', nonsolid: true, cutout: true, light: 4,
   states: [{ facing: 'down' }, { facing: 'east' }, { facing: 'north' }, { facing: 'south' }, { facing: 'up' }, { facing: 'west' }]
 });
 
@@ -118,7 +118,7 @@ const ICICLE_TEX = {
 blockModels.icicle = cloneEntry('pointed_dripstone', ICICLE_TEX, 'icicle');
 blocks.push({
   key: 'icicle', cn: '冰锥', id: nextId++, kind: 'model', particle: 'icicle_base',
-  hardness: 0.3, sound: 'glass', tool: 'pickaxe', nonsolid: true, cutout: true,
+  hardness: 0.5, sound: 'glass', tool: 'pickaxe', nonsolid: true, cutout: true,
   states: [
     { thickness: 'base', vertical_direction: 'down' }, { thickness: 'base', vertical_direction: 'up' },
     { thickness: 'frustum', vertical_direction: 'down' }, { thickness: 'frustum', vertical_direction: 'up' },

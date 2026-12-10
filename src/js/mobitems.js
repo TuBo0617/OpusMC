@@ -787,7 +787,7 @@ const MOB_BUCKET = {
     // canFreeze: not a spectator, not these types (freeze_immune_entity_types, and Skeleton.canFreeze), nor anyone with
     // leather armor in any armor slot (FREEZE_IMMUNE_WEARABLES, horse armor included); whoever can't freeze thaws even
     // in the snow and takes no freeze damage
-    const immune = this.spectator || /^(stray|polar_bear|snow_golem|wither|skeleton)$/.test(this.type) || wearsFreezeImmune(this);
+    const immune = this.spectator || /^(stray|polar_bear|snow_golem|wither|skeleton|frostbite)$/.test(this.type) || wearsFreezeImmune(this);
     if (inSnow) {
       this.vel[0] *= 0.9;
       this.vel[2] *= 0.9;
@@ -796,9 +796,16 @@ const MOB_BUCKET = {
       if (!immune) this.frozenT = Math.min(140, (this.frozenT || 0) + 1);
       if (this.jumpHeld) this.vel[1] = 0.1;
     }
-    if ((!inSnow || immune) && this.frozenT > 0) this.frozenT = Math.max(0, this.frozenT - 2);
-    if (!immune && this.frozenT >= 140 && this.age % 40 === 0) this.hurt(this.type === 'blaze' || this.type === 'strider' || this.type === 'magma_cube' ? 5 : 1, {
-      type: 'freeze'
-    });
+    // 官方 LivingEntity.aiStep：冰冻效果生效期间不衰减（否则 +1/-2 永远到不了 140）
+    const effFreeze = !!(this.hasEffect && this.hasEffect('freezing'));
+    if ((!inSnow || immune) && this.frozenT > 0 && !effFreeze) this.frozenT = Math.max(0, this.frozenT - 2);
+    if (!immune && this.frozenT >= 140 && this.age % 40 === 0) {
+      // 官方：带冰冻效果时 1.5 点，否则 1 点；怕冷的（#freeze_hurts_extra_types）再乘 5
+      const base = effFreeze ? 1.5 : 1;
+      const cold = this.type === 'blaze' || this.type === 'strider' || this.type === 'magma_cube';
+      this.hurt(cold ? base * 5 : base, {
+        type: 'freeze'
+      });
+    }
   };
 })();
