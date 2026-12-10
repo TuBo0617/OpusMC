@@ -2569,6 +2569,73 @@ class Game {
     p.hurtTime = 0; // (wakes a new hurt only: the last one's count doesn't go down in bed - the player got up at once)
     this.ui.message('正在睡觉…（' + (touchOn(this) ? '点击潜行按钮' : '按 Shift ') + '起床）', '#AAAAAA');
   }
+  // 26.3 的草垫：和床一样的检查（距离、头顶、黑夜、怪物），但不设重生点；起来时草垫消失
+  trySleepMat(x, y, z) {
+    const p = this.player,
+      w = this.world;
+    if (Math.hypot(p.pos[0] - x - 0.5, p.pos[2] - z - 0.5) > 3) {
+      this.ui.actionBar = {
+        text: '你离草垫太远了',
+        t: performance.now()
+      };
+      return;
+    }
+    const choke = (a, b) => {
+      const id = w.getBlock(a, y + 1, b);
+      return !!(SOLIDCUBE[id] && AOCUBE[id]);
+    };
+    if (choke(x, z)) {
+      this.ui.actionBar = {
+        text: '这个草垫已被阻挡',
+        t: performance.now()
+      };
+      return;
+    }
+    const rain = clamp(this.weather || 0, 0, 1),
+      thunder = this.thunder ? rain : 0;
+    const tt = this.dayTime() < 133 ? this.dayTime() + 24000 : this.dayTime(),
+      NM = 0.26666668;
+    let sky = 15 * (tt <= 11867 ? 1 : tt < 13670 ? 1 + (NM - 1) * (tt - 11867) / 1803 : tt <= 22330 ? NM : NM + (1 - NM) * (tt - 22330) / 1803);
+    sky += (rain - thunder) * 0.3125 * (4 - sky);
+    sky += thunder * 0.52734375 * (4 - sky);
+    if (Math.floor(15 - sky) < 4) {
+      this.ui.actionBar = {
+        text: '你只能在夜间或雷暴中入睡',
+        t: performance.now()
+      };
+      return;
+    }
+    const danger = this.entities.some(e => e instanceof Mob && e.T.hostile && e.deathTime === 0 && Math.abs(e.pos[0] - x) < 8 && Math.abs(e.pos[1] - y) < 5 && Math.abs(e.pos[2] - z) < 8);
+    if (danger) {
+      this.ui.actionBar = {
+        text: '你现在不能休息，周围有怪物在游荡',
+        t: performance.now(),
+        color: '#FF5555'
+      };
+      return;
+    }
+    this.sleeping = {
+      x: x + 0.5,
+      y: y + 0.2,
+      z: z + 0.5,
+      t: 0,
+      rot: p.yaw,
+      bed: [x, y, z],
+      mat: true
+    };
+    p.vel = [0, 0, 0];
+    p.hurtTime = 0;
+    this.ui.message('正在睡觉…（' + (touchOn(this) ? '点击潜行按钮' : '按 Shift ') + '起床）', '#AAAAAA');
+  }
+  // 草垫在下界/末地：一睡就没（冒烟 + 烧掉），不爆炸
+  matBurn(x, y, z) {
+    const w = this.world;
+    if (w.getBlock(x, y, z) !== BID.grass_mat) return;
+    w.setBlock(x, y, z, 0, 0);
+    Sound.fizz([x + 0.5, y + 0.5, z + 0.5]);
+    for (let i = 0; i < 8; i++) this.particles.spawn('smoke', x + Math.random(), y + 0.3, z + Math.random(), 0, 0.05, 0);
+    this.ui.message('草垫在这个维度里烧掉了', '#FF5555');
+  }
   tickSleep() {
     const s = this.sleeping,
       p = this.player;
@@ -2608,6 +2675,13 @@ class Game {
     if (s.t >= 100 || wake) {
       this.sleeping = null;
       this.standUp(s);
+      // 26.3：草垫睡一晚就没了（用一次即毁，不掉落）
+      if (s.mat && s.bed && this.world.getBlock(s.bed[0], s.bed[1], s.bed[2]) === BID.grass_mat) {
+        this.world.setBlock(s.bed[0], s.bed[1], s.bed[2], 0, 0);
+        for (let i = 0; i < 6; i++) this.particles.spawn('block', s.bed[0] + Math.random(), s.bed[1] + 0.2, s.bed[2] + Math.random(), 0, 0.03, 0, {
+          id: BID.grass_mat
+        });
+      }
     }
     return true;
   }
@@ -3764,6 +3838,12 @@ class Game {
       }
       if (b.bed) {
         if (this.dim !== 'overworld') this.bedExplode(x, y, z);else this.trySleep(x, y, z);
+        p.swing();
+        return;
+      }
+      // 26.3 的草垫：能睡一晚但不设重生点，起来就没了；下界/末地里直接烧掉
+      if (b.sleepMat) {
+        if (this.dim !== 'overworld') this.matBurn(x, y, z);else this.trySleepMat(x, y, z);
         p.swing();
         return;
       }

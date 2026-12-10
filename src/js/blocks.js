@@ -1896,6 +1896,25 @@ CUSHIONS.forEach(([c, cn], i) => {
   }]);
 });
 
+// 26.3 的草垫：三个干草块 → 四个。睡一晚，但不设重生点，用一次就没了（game.js 的 trySleepMat）；
+// 在下界/末地入睡会直接烧掉。没有碰撞箱，放在实心顶面上。
+{
+  const mb = defBlock(2217, 'grass_mat', '草垫', {
+    shape: SH_BOXES,
+    boxes: () => [[0, 0, 0, 16, 3, 16]],
+    tex: 'hay_block_top',
+    render: 'opaque',
+    solid: false,
+    needsSupport: true,
+    hardness: 0.6,
+    sound: 'grass'
+  });
+  mb.sleepMat = true;
+  if (ITEM_KEY.hay_block !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', 'grass_mat', 4, ['XXX'], {
+    X: 'hay_block'
+  }]);
+}
+
 if (BID.brittle_ice !== undefined) {
   const b = BLOCKS[BID.brittle_ice];
   const CRACK_TEX = ['brittle_ice', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3'].map(n => ASSETS.tiles[n] === undefined ? b.tex[0] : T(n));
