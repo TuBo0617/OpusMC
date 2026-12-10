@@ -1862,6 +1862,40 @@ if (BID.lily_pad !== undefined) BLOCKS[BID.lily_pad].solid = true;
 // 数据表里的 brittle_ice 只有一个状态；开裂要看得出层级，这里补上 AGE 0-3 四个状态和四张贴图。
 // 官方 jar 里的 brittle_ice_1..3.png 拿不到，由 tools/gen_brittle_cracks.py 以原贴图为底程序生成
 // （同一组裂纹逐级累积），再用 tools/atlas.py 接进图集。
+// ---- 26.3 Wilderness Bound: 红色灌木与坐垫（贴图拿不到，见 tools/gen_red_shrub.py 与羊毛贴图复用） ----
+if (ASSETS.tiles.red_shrub !== undefined) {
+  defBlock(2200, 'red_shrub', '红色灌木', {
+    shape: SH_CROSS,
+    tex: 'red_shrub',
+    solid: false,
+    needsSupport: true,
+    hardness: 0,
+    sound: 'grass',
+    flammable: true
+  });
+}
+const CUSHIONS = [['white', '白色'], ['orange', '橙色'], ['magenta', '品红色'], ['light_blue', '淡蓝色'], ['yellow', '黄色'], ['lime', '黄绿色'], ['pink', '粉红色'], ['gray', '灰色'], ['light_gray', '淡灰色'], ['cyan', '青色'], ['purple', '紫色'], ['blue', '蓝色'], ['brown', '棕色'], ['green', '绿色'], ['red', '红色'], ['black', '黑色']];
+CUSHIONS.forEach(([c, cn], i) => {
+  const cb = defBlock(2201 + i, c + '_cushion', cn + '坐垫', {
+    shape: SH_BOXES,
+    boxes: () => [[1, 0, 1, 15, 4, 15]],
+    tex: c + '_wool',
+    render: 'opaque',
+    solid: false,
+    // 坐垫没有碰撞箱，可以坐（vehicles.js 的 Seat）；底下的方块没了就掉
+    needsSupport: true,
+    hardness: 0.3,
+    sound: 'wool'
+  });
+  // defBlock 只保留它认识的字段：坐垫标记（vehicles.js 的座位、canSurvive 的支撑规则）得手动补上
+  cb.cushion = true;
+  // 三个同色羊毛台阶 → 三个坐垫（推进 RECIPE_DATA，由下面的 loadRecipes 统一编译；legacy 的 shaped()
+  // 会被 loadRecipes 的 RECIPES.length = 0 整个清掉）
+  if (ITEM_KEY[c + '_wool_slab'] !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', c + '_cushion', 3, ['XXX'], {
+    X: c + '_wool_slab'
+  }]);
+});
+
 if (BID.brittle_ice !== undefined) {
   const b = BLOCKS[BID.brittle_ice];
   const CRACK_TEX = ['brittle_ice', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3'].map(n => ASSETS.tiles[n] === undefined ? b.tex[0] : T(n));
@@ -2547,6 +2581,7 @@ function shapeless(result, count, ingredients) {
     ing: ingredients.map(i => (TAGS[i] || [i]).map(item))
   });
 }
+
 shapeless('oak_planks', 4, ['oak_log']);
 shapeless('birch_planks', 4, ['birch_log']);
 shapeless('spruce_planks', 4, ['spruce_log']);

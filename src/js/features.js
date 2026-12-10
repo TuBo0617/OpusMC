@@ -839,6 +839,8 @@ const Features = (() => {
       case 'cobweb':
         return true;
     }
+    // 26.3 的坐垫：任意实心的顶面都行（含台阶的上半、别的坐垫），比 supports_vegetation 宽
+    if (b.cushion) return !!SOLIDCUBE[below] || !!bb && bb.slab && (R.meta ? R.meta(x, y - 1, z) & 3 : 1) !== 0 || below === id;
     // torches, levers, buttons, coral fans: a full face to hang on, the middle of the top for a standing torch (vanilla
     // isFaceSturdy / canSupportCenter) - by default anything went, a torch on a torch, a lever on a lever: "火把可以插在
     // 火把上", feedback 2026-11-01/02

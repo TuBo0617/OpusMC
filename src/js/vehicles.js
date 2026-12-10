@@ -1221,3 +1221,49 @@ Vehicle.prototype.loadData = function (d) {
   _vLoadV.call(this, d);
   if (d && d.mob) this.wantsMob = true;
 };
+
+
+// ---- 26.3 坐垫的座位：一个看不见的实体，坐上去与船/矿车共用同一套 rider 机制 --------------------------
+// 坐垫本身没有碰撞箱，坐 = 生成一个钉在坐垫上的 Seat，玩家 mount 上去；坐垫没了、玩家下来，座位就散。
+class Seat extends Entity {
+  constructor(game, x, y, z) {
+    super(game, x, y, z, 0.9, 0.3);
+  }
+  // 骑手脚下（followVehicle 把玩家放上来；坐垫高 4px = 0.25）
+  seat() {
+    return [this.pos[0], this.pos[1], this.pos[2]];
+  }
+  tick() {
+    const w = this.world,
+      b = BLOCKS[w.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2]))];
+    if (!b || !b.cushion || !this.rider) {
+      if (this.rider) this.rider.dismount();
+      this.dead = true;
+      return;
+    }
+    this.rider.followVehicle(this);
+  }
+}
+(() => {
+  const _use = Game.prototype.use;
+  Game.prototype.use = function () {
+    const t = this.target,
+      p = this.player;
+    // 右键坐垫：坐下（潜行时正常放置）
+    if (t && !this.targetEntity && !p.vehicle && !p.sneaking && p.health > 0) {
+      const b = BLOCKS[t.id];
+      if (b && b.cushion) {
+        const [x, y, z] = t.pos;
+        let seat = this.entities.find(e => e.seat && !e.dead && Math.abs(e.pos[0] - x - 0.5) < 0.6 && Math.abs(e.pos[1] - (y + 0.25)) < 0.3 && Math.abs(e.pos[2] - z - 0.5) < 0.6);
+        if (!seat) {
+          seat = new Seat(this, x + 0.5, y + 0.25, z + 0.5);
+          this.entities.push(seat);
+        }
+        p.mount(seat);
+        p.swing();
+        return;
+      }
+    }
+    return _use.call(this);
+  };
+})();
