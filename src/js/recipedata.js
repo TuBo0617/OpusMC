@@ -2282,3 +2282,32 @@ self.RECIPE_DATA = {
   var R = self.RECIPE_DATA;
   Array.prototype.push.apply(R.crafting, [["l","poplar_planks",4,["#poplar_logs"]],["s","poplar_wood",3,["##","##"],{"#":"poplar_log"}],["s","stripped_poplar_wood",3,["##","##"],{"#":"stripped_poplar_log"}],["s","poplar_slab",6,["###"],{"#":"poplar_planks"}],["s","poplar_stairs",4,["#  ","## ","###"],{"#":"poplar_planks"}],["s","poplar_fence",3,["W#W","W#W"],{"#":"stick","W":"poplar_planks"}],["s","poplar_fence_gate",1,["#W#","#W#"],{"#":"stick","W":"poplar_planks"}],["s","poplar_door",3,["##","##","##"],{"#":"poplar_planks"}],["s","poplar_trapdoor",2,["###","###"],{"#":"poplar_planks"}],["l","poplar_button",1,["poplar_planks"]],["s","poplar_pressure_plate",1,["##"],{"#":"poplar_planks"}],["s","poplar_sign",3,["###","###"," X "],{"#":"poplar_planks","X":"stick"}],["s","poplar_hanging_sign",6,["X X","###","###"],{"#":"stripped_poplar_log","X":"iron_chain"}],["s","poplar_shelf",6,["###","   ","###"],{"#":"stripped_poplar_log"}],["s","poplar_boat",1,["# #","###"],{"#":"poplar_planks"}],["l","poplar_chest_boat",1,["chest","poplar_boat"]]]);
 })();
+
+
+// ---- 26.3 poplar: recipe tags (the generated recipe tag data predates the poplar set) ----
+// poplar_planks = #poplar_logs was the only tag the poplar recipes referenced and it did not exist at all.
+;(function () {
+  var R = self.RECIPE_DATA;
+  if (!R) return;
+  var T = R.tags || (R.tags = {});
+  var add = function (tag, keys) {
+    var a = T[tag] || (T[tag] = []);
+    for (var i = 0; i < keys.length; i++) if (a.indexOf(keys[i]) < 0) a.push(keys[i]);
+  };
+  var LOGS = ['poplar_log', 'poplar_wood', 'stripped_poplar_log', 'stripped_poplar_wood'];
+  var LEAVES = ['red_poplar_leaves', 'orange_poplar_leaves', 'yellow_poplar_leaves'];
+  add('poplar_logs', LOGS);
+  add('logs', LOGS);
+  add('logs_that_burn', LOGS);
+  add('leaves', LEAVES);
+  add('saplings', ['poplar_sapling']);
+  add('planks', ['poplar_planks']);
+  add('wooden_buttons', ['poplar_button']);
+  add('wooden_doors', ['poplar_door']);
+  add('wooden_fences', ['poplar_fence']);
+  add('fence_gates', ['poplar_fence_gate']);
+  add('wooden_pressure_plates', ['poplar_pressure_plate']);
+  add('wooden_slabs', ['poplar_slab']);
+  add('wooden_stairs', ['poplar_stairs']);
+  add('wooden_trapdoors', ['poplar_trapdoor']);
+})();

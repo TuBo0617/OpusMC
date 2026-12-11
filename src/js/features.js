@@ -97,8 +97,9 @@ const Features = (() => {
     const key = JSON.stringify(st);
     let r = stateCache.get(key);
     if (r !== undefined) return r;
-    const name = strip(st.Name),
-      p = st.Properties || {};
+    // 26.2 data uses {Name, Properties}; the 26.3 client's worldgen files use {id, properties}
+    const name = strip(st.Name || st.id),
+      p = st.Properties || st.properties || {};
     let id = name === 'air' || name === 'cave_air' || name === 'void_air' ? 0 : BID[name];
     if (name === 'water') id = WATER;
     if (name === 'lava') id = LAVA;
@@ -922,6 +923,13 @@ const Features = (() => {
               z = p[2] + xz(r);
             emit([x, y, z]);
           };
+        }
+      case 'offset':
+        {
+          const x = intProvider(m.x),
+            y = intProvider(m.y),
+            z = intProvider(m.z);
+          return (ctx, r, p, emit) => emit([p[0] + x(r), p[1] + y(r), p[2] + z(r)]);
         }
       case 'block_predicate_filter':
         {
@@ -3204,6 +3212,8 @@ const Features = (() => {
   }
   const api = {
     decorate,
+    buildOrder,
+    getOrder: () => ({ order: ORDER, feats: BIOME_FEATS }),
     applySpill,
     pruneSpill,
     WRand,

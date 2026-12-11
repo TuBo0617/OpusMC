@@ -679,6 +679,14 @@
       tryPlaceLeaf(S, x + l, y + j, z + m);
     }
   }
+  function skipPoplarLocation(S, x, y, z, radius, height, flip, row) {
+    const partial = height - 1 === row || height - 2 === row;
+    const lowerOrTop = flip ? x > 0 && z > 0 || z < 0 && x < 0 : x > 0 && z < 0 || z > 0 && x < 0;
+    const cut = lowerOrTop ? radius - 1 : partial ? radius + 1 : radius;
+    if (partial && (Math.abs(x) === radius || Math.abs(z) === radius)) return true;
+    const hole = S.r.nextFloat() <= (S.T.sideHole || 0) ? 1 : 0;
+    return Math.abs(x) + Math.abs(z) > radius * 2 - (cut + hole);
+  }
   function createFoliage(S, maxH, a, fh, rad, off) {
     const T = S.T,
       r = S.r,
@@ -693,22 +701,28 @@
           S.poplarFlip = r.nextBoolean();
           S.poplarH = fh;
           const cy = a.y + off;
-          leavesRow(S, a.x, cy, a.z, R0 - 2, fh - 1, d);
-          leavesRow(S, a.x, cy, a.z, R0 - 1, fh - 2, d);
-          leavesRow(S, a.x, cy, a.z, R0 - 1, fh - 3, d);
-          for (let m = fh - 4; m >= 1; m--) leavesRow(S, a.x, cy, a.z, R0, m, d);
+          const row = (radius, y) => {
+            for (let x = -radius; x <= radius; x++) for (let z = -radius; z <= radius; z++)
+              if (!skipPoplarLocation(S, x, y, z, radius, fh, S.poplarFlip, y))
+                tryPlaceLeaf(S, a.x + x, cy + y, a.z + z);
+          };
+          row(R0 - 2, fh - 1);
+          row(R0 - 1, fh - 2);
+          row(R0 - 1, fh - 3);
+          for (let y = fh - 4; y >= 1; y--) row(R0, y);
           // 树叶里横插的原木
           const yy = cy + fh - 4;
           for (let dx = -R0; dx <= R0; dx++) for (let dz = -R0; dz <= R0; dz++) {
-            const adx = Math.abs(dx),
-              adz = Math.abs(dz);
-            if (adx + adz > R0 * 2 - (poplarCut(S, dx, dz, R0, fh - 4) + 2)) continue;
-            if (!((adz === 0 && R0 - adx >= 4) || (adx === 0 && R0 - adz >= 4))) continue;
+            if (skipPoplarLocation(S, dx, fh - 4, dz, R0, fh, S.poplarFlip, fh - 4)) continue;
+            if (!((dz === 0 && R0 - Math.abs(dx) >= 4) ||
+              (dx === 0 && R0 - Math.abs(dz) >= 4))) continue;
             const at = S.R.id(a.x + dx, yy, a.z + dz);
-            if (at === S.T.foliageP(r, a.x + dx, yy, a.z + dz, S.R)[0]) S.setLog(a.x + dx, yy, a.z + dz, [S.T.trunkP(r, a.x + dx, yy, a.z + dz, S.R)[0], adz === 0 ? 1 : 2]);
+            if (at === S.T.foliageP(r, a.x + dx, yy, a.z + dz, S.R)[0])
+              S.setLog(a.x + dx, yy, a.z + dz,
+                [S.T.trunkP(r, a.x + dx, yy, a.z + dz, S.R)[0], dz === 0 ? 1 : 2]);
           }
-          leavesRow(S, a.x, cy, a.z, R0 - 1, 0, d);
-          leavesRow(S, a.x, cy, a.z, Math.min(Math.max(R0 - 2, 1), 2), -1, d);
+          row(R0 - 1, 0);
+          row(Math.min(Math.max(R0 - 2, 1), 2), -1);
           S.poplarFlip = false;
           S.poplarH = 0;
           return;
@@ -1199,24 +1213,57 @@
     const R = ctx.R,
       c = cfg.raw,
       trunk = provider(c.trunk_provider),
-      len = intProvider(c.log_length)(r);
-    const s = trunk(r, x, y, z, R);
-    if (!s || !SOLIDCUBE[R.id(x, y - 1, z)] || !R.isAir(x, y, z)) return false;
-    R.set(x, y, z, s[0], 0);
-    const di = r.nextInt(4),
-      d = HDIRS[di],
-      gap = 2 + r.nextInt(2),
-      axis = d[0] ? 1 : 2;
-    let ok = true;
-    for (let i = 0; i < len; i++) {
-      const px = x + d[0] * (gap + i),
-        pz = z + d[1] * (gap + i);
-      if (!R.isAir(px, y, pz) || !SOLIDCUBE[R.id(px, y - 1, pz)]) {
-        ok = false;
-        break;
-      }
+      length = intProvider(c.log_length)(r);
+    const stump = trunk(r, x, y, z, R);
+    if (!stump) return false;
+    R.set(x, y, z, stump[0], 0);
+
+    // FallenTreeFeature.placeFallenTree: the stump goes down first even if the log does not fit.
+    const dir = HDIRS[r.nextInt(4)];
+    let sx = x + dir[0] * (2 + r.nextInt(2)),
+      sz = z + dir[1] * (2 + r.nextInt(2));
+    for (let i = 0; i < 6 && !(R.isAir(sx, y, sz) && SOLIDCUBE[R.id(sx, y - 1, sz)]); i++) {
+      y--;
+      if (y < R.minY) break;
     }
-    if (ok) for (let i = 0; i < len; i++) R.set(x + d[0] * (gap + i), y, z + d[1] * (gap + i), s[0], axis);
+    const count = length - 2;
+    let gap = 0;
+    for (let i = 0; i < count; i++) {
+      if (!R.isAir(sx, y, sz)) return true;
+      if (!SOLIDCUBE[R.id(sx, y - 1, sz)]) {
+        if (++gap > 2) return true;
+      } else gap = 0;
+      sx += dir[0];
+      sz += dir[1];
+    }
+    sx -= dir[0] * count;
+    sz -= dir[1] * count;
+
+    const logs = new Map();
+    for (let i = 0; i < count; i++) {
+      const id = trunk(r, sx, y, sz, R);
+      if (id) {
+        R.set(sx, y, sz, id[0], dir[0] ? 1 : 2);
+        logs.set(sx + ',' + y + ',' + sz, [sx, y, sz]);
+      }
+      sx += dir[0];
+      sz += dir[1];
+    }
+    if (c.log_decorators && logs.size) {
+      const byY = [...logs.values()].sort((a, b) => a[1] - b[1]);
+      const D = {
+        R,
+        r,
+        logs: byY,
+        leaves: [],
+        roots: [],
+        set: (px, py, pz, state) => {
+          if (state) R.set(px, py, pz, state[0], state[1]);
+        },
+        isAir: (px, py, pz) => R.isAir(px, py, pz)
+      };
+      for (const d of c.log_decorators) decorate(D, { t: strip(d.type), d }, null);
+    }
     return true;
   };
 })();

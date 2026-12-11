@@ -1616,9 +1616,17 @@ const LEAF_SAPLING = {
 function leafDrops(key) {
   const sap = LEAF_SAPLING[key],
     sapChance = key === 'jungle_leaves' ? 1 / 40 : 1 / 20,
-    apple = key === 'dark_oak_leaves';
-  return (m, r) => {
+    apple = key === 'dark_oak_leaves',
+    poplar = key.endsWith('_poplar_leaves');
+  return (m, r, tool) => {
     const d = [];
+    if (poplar) {
+      const f = typeof enchLevel === 'function' ? Math.min(3, enchLevel(tool, 'fortune')) : 0;
+      if (r() < [0.05, 0.0625, 1 / 12, 0.1][f]) d.push(['poplar_sapling', 1]);
+      if (r() < [0.02, 0.022222223, 0.025, 0.033333335, 0.1][f])
+        d.push(['stick', 1 + (r() * 2 | 0)]);
+      return d;
+    }
     if (sap && r() < sapChance) d.push([sap, 1]);
     if (r() < 0.02) d.push(['stick', 1 + (r() * 2 | 0)]);
     if (apple && r() < 0.005) d.push(['apple', 1]);
@@ -1746,13 +1754,18 @@ function defDataBlock(d) {
       o.flammable = true;
     }
     if (d.log) o.fuel = /crimson|warped/.test(d.key) ? 0 : 300; // (nether stems and hyphae don't burn in vanilla)
-    if (d.leaves) Object.assign(o, {
-      render: 'cutout',
-      opaque: false,
-      opacity: 1,
-      flammable: true,
-      drops: leafDrops(d.key)
-    });
+    if (d.leaves) {
+      Object.assign(o, {
+        render: 'cutout',
+        opaque: false,
+        opacity: 1,
+        flammable: true,
+        drops: leafDrops(d.key)
+      });
+      // Poplar leaf models are cube_all and carry no tint index. The textures themselves are the
+      // official red/orange/yellow maps, so a biome tint here would multiply and darken them.
+      if (d.key.endsWith('_poplar_leaves')) o.tint = null;
+    }
     if (d.translucent) Object.assign(o, {
       render: 'translucent',
       opaque: false,

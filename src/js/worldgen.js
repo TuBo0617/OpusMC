@@ -12,8 +12,8 @@
 const WG = {};
 
 // ---- 26.3 Wilderness Bound: 斑驳森林（dappled_forest）------------------------------------------
-// 26.2 的 66 个群系里没有它；以 forest 为模板，地物换成白杨树（红/橙两色，官方 trees_dappled_forest
-// 还带落叶层和云杉）、红色灌木、书架蘑菇，温度 0.6 / 降水 0.6（jar 里的 biome 定义）。
+// 26.2 的 66 个群系里没有它；以 forest 为模板，地物换成白杨树（红/橙/黄三色 + 落叶层变体，
+// 官方 trees_dappled_forest 还带云杉和倒木）、红色灌木、书架蘑菇，温度 0.6 / 降水 0.6。
 (function addDappledForest() {
   const D = typeof self !== 'undefined' && self.WG_DATA;
   if (!D || !D.biome || !D.biome.forest || D.biome.dappled_forest) return;
@@ -22,41 +22,103 @@ const WG = {};
   b.temperature = 0.6;
   b.downfall = 0.6;
   b.effects = {
-    fog_color: '#c0d8f0',
-    sky_color: '#8ab8e8',
-    water_color: '#3f76e4'
+    dry_foliage_color: '#8c3a04',
+    foliage_color: '#e68e30',
+    grass_color: '#df6827',
+    water_color: '#375154'
   };
+  b.attributes = Object.assign({}, b.attributes, {
+    'minecraft:visual/fog_color': '#ccd8e2',
+    'minecraft:visual/sky_color': '#7ca3ff',
+    'minecraft:visual/water_fog_color': '#375154'
+  });
   // 槽 9 的 feature 顺序必须和 forest 完全对齐（只换掉树和灌木两项）：
   // features.js 的 FeatureSorter 是 DFS 拓扑排序，两个群系的顺序一打架就成环，环里的地物会被整个丢掉
   // （第一版顺序不同，trees_dappled_forest 就从来没进过 ORDER，一棵树都不长）
-  b.features[9] = ['minecraft:glow_lichen', 'minecraft:forest_flowers', 'minecraft:trees_dappled_forest',
-    'minecraft:patch_red_shrub', 'minecraft:flower_default', 'minecraft:patch_grass_forest',
-    'minecraft:brown_mushroom_normal', 'minecraft:red_mushroom_normal', 'minecraft:patch_pumpkin',
-    'minecraft:patch_sugar_cane', 'minecraft:patch_firefly_bush_near_water'];
+  b.features[9] = ['minecraft:glow_lichen', 'minecraft:trees_dappled_forest',
+    'minecraft:brown_mushroom_dappled_forest', 'minecraft:patch_red_shrub', 'minecraft:patch_grass_forest'];
+  // 官方 26.3 的刷怪表（attributes 里的 natural_mob_spawns overlay）：没有狼，多了兔子和狐狸
+  b.spawners = {
+    ambient: [{ type: 'minecraft:bat', minCount: 8, maxCount: 8, weight: 10 }],
+    axolotls: [],
+    creature: [
+      { type: 'minecraft:sheep', minCount: 4, maxCount: 4, weight: 12 },
+      { type: 'minecraft:pig', minCount: 4, maxCount: 4, weight: 10 },
+      { type: 'minecraft:chicken', minCount: 4, maxCount: 4, weight: 10 },
+      { type: 'minecraft:cow', minCount: 4, maxCount: 4, weight: 8 },
+      { type: 'minecraft:rabbit', minCount: 2, maxCount: 4, weight: 4 },
+      { type: 'minecraft:fox', minCount: 2, maxCount: 4, weight: 4 }
+    ],
+    misc: [],
+    monster: [
+      { type: 'minecraft:spider', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:zombie', minCount: 4, maxCount: 4, weight: 95 },
+      { type: 'minecraft:zombie_villager', minCount: 1, maxCount: 1, weight: 5 },
+      { type: 'minecraft:skeleton', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:creeper', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:slime', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:enderman', minCount: 1, maxCount: 4, weight: 10 },
+      { type: 'minecraft:witch', minCount: 1, maxCount: 1, weight: 5 }
+    ],
+    underground_water_creature: [{ type: 'minecraft:glow_squid', minCount: 4, maxCount: 6, weight: 10 }],
+    water_ambient: [],
+    water_creature: []
+  };
   D.biome.dappled_forest = b;
   D.biome_cn.dappled_forest = '斑驳森林';
   D.biome_order.push('dappled_forest');
 
-  // 白杨树：PoplarTrunkPlacer（base 7 + rand 4，树冠底上面再长 4 格，中段伸 1-4 根横枝）
-  // + PoplarFoliagePlacer（叶子高 5-6、半径 5-6、侧面开洞 0.15），树干挂书架蘑菇（0.4）
-  const poplar = (leaf, cn) => ({
+  // 白杨树：树高 7+rand4，树冠高 5-6，半径按官方加权表 5/6/7/8。
+  const state = (name, properties) => ({ Name: name, Properties: properties || {} });
+  const simple = s => ({ type: 'minecraft:simple_state_provider', state: s });
+  const soil = {
+    type: 'minecraft:rule_based_state_provider',
+    rules: [{
+      if_true: {
+        type: 'minecraft:not',
+        predicate: { type: 'minecraft:matching_block_tag', tag: 'minecraft:cannot_replace_below_tree_trunk' }
+      },
+      then: simple(state('minecraft:dirt'))
+    }]
+  };
+  // 两轮 place_on_ground 的加权表不一样：第一轮最多 3 段（12 项），第二轮最多 4 段（16 项）。
+  const litter = maxSegment => ({
+    type: 'minecraft:weighted_state_provider',
+    entries: [
+      { data: state('minecraft:leaf_litter'), weight: 1 },
+      ...['east', 'south', 'west'].map(facing => ({
+        data: state('minecraft:leaf_litter', { facing, segment_amount: '1' }), weight: 1
+      })),
+      ...[2, 3, 4].filter(n => n <= maxSegment).flatMap(n =>
+        ['north', 'east', 'south', 'west'].map(facing => ({
+          data: state('minecraft:leaf_litter', { facing, segment_amount: String(n) }), weight: 1
+        }))
+      )
+    ]
+  });
+  const poplar = leaf => ({
     type: 'minecraft:tree',
     config: {
-      below_trunk_provider: {
-        type: 'minecraft:simple_state_provider',
-        state: { Name: 'minecraft:dirt' }
-      },
+      below_trunk_provider: soil,
       decorators: [{ type: 'minecraft:shelf_mushroom', probability: 0.4 }],
       foliage_placer: {
         type: 'minecraft:poplar_foliage_placer',
         height: { type: 'minecraft:uniform', min_inclusive: 5, max_inclusive: 6 },
         offset: 0,
-        radius: { type: 'minecraft:uniform', min_inclusive: 5, max_inclusive: 6 },
+        radius: {
+          type: 'minecraft:weighted_list',
+          distribution: [
+            { data: 5, weight: 5 },
+            { data: 6, weight: 5 },
+            { data: 7, weight: 1 },
+            { data: 8, weight: 1 }
+          ]
+        },
         side_hole_chance: 0.15
       },
       foliage_provider: {
         type: 'minecraft:simple_state_provider',
-        state: { Name: 'minecraft:' + leaf, Properties: { distance: '7', persistent: 'false', waterlogged: 'false' } }
+        state: state('minecraft:' + leaf, { distance: '7', persistent: 'false', waterlogged: 'false' })
       },
       ignore_vines: true,
       minimum_size: { type: 'minecraft:two_layers_feature_size', upper_size: 2 },
@@ -70,12 +132,23 @@ const WG = {};
       },
       trunk_provider: {
         type: 'minecraft:simple_state_provider',
-        state: { Name: 'minecraft:poplar_log', Properties: { axis: 'y' } }
+        state: state('minecraft:poplar_log', { axis: 'y' })
       }
     }
   });
-  D.configured_feature.orange_poplar = poplar('orange_poplar_leaves', '橙色白杨');
-  D.configured_feature.red_poplar = poplar('red_poplar_leaves', '红色白杨');
+  const litterTree = leaf => {
+    const c = poplar(leaf);
+    c.config.decorators = [
+      { type: 'minecraft:place_on_ground', block_state_provider: litter(3), height: 2, radius: 4, tries: 96 },
+      { type: 'minecraft:place_on_ground', block_state_provider: litter(4), height: 2, tries: 150 },
+      { type: 'minecraft:shelf_mushroom', probability: 0.4 }
+    ];
+    return c;
+  };
+  for (const color of ['red', 'orange', 'yellow']) {
+    D.configured_feature[color + '_poplar'] = poplar(color + '_poplar_leaves');
+    D.configured_feature[color + '_poplar_leaf_litter'] = litterTree(color + '_poplar_leaves');
+  }
   // 倒下的白杨：4-7 格，原木上长棕色蘑菇与书架蘑菇（官方 fallen_poplar_tree）
   D.configured_feature.fallen_poplar_tree = {
     type: 'minecraft:fallen_tree',
@@ -86,7 +159,7 @@ const WG = {};
       ],
       log_length: { type: 'minecraft:uniform', min_inclusive: 4, max_inclusive: 7 },
       stump_decorators: [],
-      trunk_provider: { type: 'minecraft:simple_state_provider', state: { Name: 'minecraft:poplar_log', Properties: { axis: 'y' } } }
+      trunk_provider: simple(state('minecraft:poplar_log', { axis: 'y' }))
     }
   };
   // 三个子地物也要各自的 placed 版本（官方 jar 里就有，selector 的 data 指向它们）；
@@ -97,15 +170,22 @@ const WG = {};
   };
   D.placed_feature.red_poplar = { feature: 'minecraft:red_poplar', placement: [survive] };
   D.placed_feature.orange_poplar = { feature: 'minecraft:orange_poplar', placement: [survive] };
+  D.placed_feature.yellow_poplar = { feature: 'minecraft:yellow_poplar', placement: [survive] };
+  for (const color of ['red', 'orange', 'yellow'])
+    D.placed_feature[color + '_poplar_leaf_litter'] = {
+      feature: 'minecraft:' + color + '_poplar_leaf_litter',
+      placement: [survive]
+    };
   D.placed_feature.fallen_poplar_tree = { feature: 'minecraft:fallen_poplar_tree', placement: [survive] };
   // 官方 trees_dappled_forest 的权重：红 200 / 橙 240 / 黄（落叶层）90 / 云杉 27 / 倒木 120
   D.configured_feature.trees_dappled_forest = {
     type: 'minecraft:weighted_random_selector',
     config: {
       features: [
-        { data: 'minecraft:red_poplar', weight: 200 },
-        { data: 'minecraft:orange_poplar', weight: 240 },
-        { data: 'minecraft:spruce', weight: 27 },
+        { data: 'minecraft:red_poplar_leaf_litter', weight: 200 },
+        { data: 'minecraft:orange_poplar_leaf_litter', weight: 240 },
+        { data: 'minecraft:yellow_poplar_leaf_litter', weight: 90 },
+        { data: 'minecraft:spruce_checked', weight: 27 },
         { data: 'minecraft:fallen_poplar_tree', weight: 120 }
       ]
     }
@@ -123,7 +203,7 @@ const WG = {};
   // 红色灌木：simple_block + 一片一片（官方 patch_red_shrub，count 8、trapezoid 散布）
   D.configured_feature.red_shrub = {
     type: 'minecraft:simple_block',
-    config: { to_place: { type: 'minecraft:simple_state_provider', state: { Name: 'minecraft:red_shrub' } } }
+    config: { to_place: simple(state('minecraft:red_shrub')) }
   };
   D.placed_feature.patch_red_shrub = {
     feature: 'minecraft:red_shrub',
@@ -132,7 +212,56 @@ const WG = {};
       { type: 'minecraft:heightmap', heightmap: 'WORLD_SURFACE_WG' },
       { type: 'minecraft:biome' },
       { type: 'minecraft:count', count: 8 },
-      { type: 'minecraft:random_offset', xz_spread: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 }, y_spread: { type: 'minecraft:trapezoid', min: -3, max: 3, plateau: 0 } }
+      {
+        type: 'minecraft:offset',
+        x: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 },
+        y: { type: 'minecraft:trapezoid', min: -3, max: 3, plateau: 0 },
+        z: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 }
+      },
+      {
+        type: 'minecraft:block_predicate_filter',
+        predicate: { type: 'minecraft:matching_block_tag', tag: 'minecraft:air' }
+      }
+    ]
+  };
+  D.placed_feature.brown_mushroom_dappled_forest = {
+    feature: 'minecraft:brown_mushroom',
+    placement: [
+      { type: 'minecraft:rarity_filter', chance: 2 },
+      { type: 'minecraft:in_square' },
+      { type: 'minecraft:heightmap', heightmap: 'MOTION_BLOCKING' },
+      { type: 'minecraft:biome' },
+      { type: 'minecraft:count', count: 96 },
+      {
+        type: 'minecraft:offset',
+        x: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 },
+        y: { type: 'minecraft:trapezoid', min: -3, max: 3, plateau: 0 },
+        z: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 }
+      },
+      {
+        type: 'minecraft:block_predicate_filter',
+        predicate: { type: 'minecraft:matching_block_tag', tag: 'minecraft:air' }
+      }
+    ]
+  };
+  D.placed_feature.patch_grass_forest = {
+    feature: 'minecraft:grass',
+    placement: [
+      { type: 'minecraft:count', count: 2 },
+      { type: 'minecraft:in_square' },
+      { type: 'minecraft:heightmap', heightmap: 'WORLD_SURFACE_WG' },
+      { type: 'minecraft:biome' },
+      { type: 'minecraft:count', count: 32 },
+      {
+        type: 'minecraft:offset',
+        x: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 },
+        y: { type: 'minecraft:trapezoid', min: -3, max: 3, plateau: 0 },
+        z: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 }
+      },
+      {
+        type: 'minecraft:block_predicate_filter',
+        predicate: { type: 'minecraft:matching_block_tag', tag: 'minecraft:air' }
+      }
     ]
   };
 })();

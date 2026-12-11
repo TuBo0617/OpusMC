@@ -2696,6 +2696,19 @@ class Particles {
           if (t) p.col = t;
           break;
         }
+      case 'leaf':
+        {
+          // 26.3 dappled forest: the poplar leaves let a leaf go now and then (FallingLeavesParticle$PoplarProvider);
+          // the 4 frames of the leaf's own colour play as it flutters down, and it is gone when it lands
+          p.base = extra && extra.layer !== undefined ? extra.layer : T('p_red_poplar_1');
+          p.layer = p.base;
+          p.life = 70 + r() * 60;
+          p.size = 0.07 + r() * 0.03;
+          p.grav = 0.0035;
+          p.vy = -0.008 - r() * 0.006;
+          p.seed = r() * 6.283;
+          break;
+        }
       case 'smoke':
         p.frames = 12;
         p.base = T('p_big_smoke_0');
@@ -2932,6 +2945,15 @@ class Particles {
       if (p.type === 'smoke' || p.type === 'explosion') {
         p.vx *= 0.9;
         p.vz *= 0.9;
+      }
+      if (p.type === 'leaf') {
+        // flutter: drift sideways, fall at a leaf's pace, cycle the four frames, gone as soon as it touches ground
+        p.vx = Math.sin(p.age * 0.08 + p.seed) * 0.012;
+        p.vz = Math.cos(p.age * 0.055 + p.seed) * 0.012;
+        if (p.vy < -0.025) p.vy = -0.025;
+        p.layer = p.base + ((p.age / 6 | 0) & 3);
+        const below = w.getBlock(Math.floor(p.x), Math.floor(p.y - 0.02), Math.floor(p.z));
+        if (below && SOLIDCUBE[below]) p.age = p.life;
       }
       if (p.type === 'bubble' && w.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) !== WATER) p.age = p.life;
       if (p.type === 'lava' && Math.random() < 0.1) this.spawn('smoke', p.x, p.y, p.z, 0, 0.01, 0);

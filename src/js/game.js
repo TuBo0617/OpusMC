@@ -1478,6 +1478,26 @@ class Game {
         });
       }
     }
+    // 26.3 dappled forest: the poplar canopy lets a leaf go now and then (FallingLeavesParticle$PoplarProvider):
+    // a random leaf block near the player, its colour's four frames, nothing underneath, and it flutters down
+    if (this.dim === 'overworld' && Math.random() < 0.35) {
+      const v = this.vbiomeAt(Math.floor(p.pos[0]), Math.floor(p.pos[2]));
+      if (v && v.name === 'dappled_forest') {
+        const R = Math.random;
+        for (let i = 0; i < 8; i++) {
+          const x = Math.floor(p.pos[0] + (R() - 0.5) * 22),
+            y = Math.floor(p.pos[1] + (R() - 0.5) * 14) + 3,
+            z = Math.floor(p.pos[2] + (R() - 0.5) * 22);
+          const id = w.getBlock(x, y, z),
+            color = id === BID.red_poplar_leaves ? 'red' : id === BID.orange_poplar_leaves ? 'orange' : id === BID.yellow_poplar_leaves ? 'yellow' : null;
+          if (!color || w.getBlock(x, y - 1, z) !== 0) continue;
+          this.particles.spawn('leaf', x + R(), y + 0.6, z + R(), 0, 0, 0, {
+            layer: T('p_' + color + '_poplar_1')
+          });
+          break;
+        }
+      }
+    }
   }
   // with a barrier or a light block in hand in creative, those near by show their marker (ClientLevel.animateTick and
   // getMarkerParticleTarget: block_marker particles, 667 looks within 16 and 32 blocks a tick) - they were never seen
