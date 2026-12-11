@@ -839,8 +839,13 @@ const Features = (() => {
       case 'cobweb':
         return true;
     }
-    // 26.3 的坐垫与草垫：任意实心的顶面都行（含台阶的上半、别的坐垫），比 supports_vegetation 宽
-    if (b.cushion || b.sleepMat || b.shroom) return !!SOLIDCUBE[below] || !!bb && bb.slab && (R.meta ? R.meta(x, y - 1, z) & 3 : 1) !== 0 || below === id;
+    // 26.3 的坐垫与稻草床：任意实心的顶面都行（含台阶的上半、别的坐垫），比 supports_vegetation 宽
+    if (b.cushion || b.sleepMat || b.strawBed) return !!SOLIDCUBE[below] || !!bb && bb.slab && (R.meta ? R.meta(x, y - 1, z) & 3 : 1) !== 0 || below === id;
+    // 书架蘑菇：贴在墙面上（ShelfMushroomBlock.canSurvive：facing 的反面要是个实心面）
+    if (k === 'shelf_mushroom') {
+      const d = SIDE_NAME.indexOf(propOf(id, meta, 'facing'));
+      return d >= 0 && holds(R, x, y, z, SIDE_OPP[d], 0);
+    }
     // torches, levers, buttons, coral fans: a full face to hang on, the middle of the top for a standing torch (vanilla
     // isFaceSturdy / canSupportCenter) - by default anything went, a torch on a torch, a lever on a lever: "火把可以插在
     // 火把上", feedback 2026-11-01/02

@@ -1975,6 +1975,8 @@ class Game {
         set('facing', look[1] > 0.8 ? 'down' : look[1] < -0.8 ? 'up' : toward);
       } else set('facing', toward);
     }
+    // 26.3 书架蘑菇：facing 是"背靠的墙的反方向"，也就是朝外那一面（官方 getStateForPlacement）
+    if (b.key === 'shelf_mushroom') set('facing', t.face >= 4 ? NAME[OPP[t.face]] : toward);
     if ('axis' in s0) set('axis', t.face <= 1 ? 'x' : t.face <= 3 ? 'y' : 'z');
     // standing signs, banners, heads: one of 16 turns toward the player; wall forms face away from the wall
     if ('rotation' in s0) set('rotation', String(Math.floor(16 - this.player.yaw * 8 / Math.PI + 0.5) & 15));
@@ -2526,9 +2528,13 @@ class Game {
       };
       return;
     }
-    p.spawn = [hx, y + 1, hz];
-    p.bedSpawn = true;
-    p.spawnYaw = p.yaw;
+    // 稻草床（26.3）：能睡，但不设重生点（官方 AbstractBedBlock 的床规则里没有重生）
+    const strawBed = !!(BLOCKS[w.getBlock(x, y, z)] && BLOCKS[w.getBlock(x, y, z)].strawBed);
+    if (!strawBed) {
+      p.spawn = [hx, y + 1, hz];
+      p.bedSpawn = true;
+      p.spawnYaw = p.yaw;
+    }
     // vanilla Level.isDarkOutside: the sky darkened by 4 or more - 12523 to 23477 in clear weather, 12002 to 23998 in
     // rain, all day in a thunderstorm (/weather thunder: "雷暴不能入睡", feedback 11-03/08). (Once 23459 to 1000 of the
     // morning counted as night too, and a player just woken could lie down again at once)
@@ -2559,82 +2565,16 @@ class Game {
     }
     this.sleeping = {
       x: hx + 0.5,
-      y: y + 0.5625,
+      y: y + (strawBed ? 0.2 : 0.5625),
       z: hz + 0.5,
       t: 0,
       rot: meta & 3,
-      bed: [hx, y, hz]
+      bed: [hx, y, hz],
+      straw: strawBed || undefined
     };
     p.vel = [0, 0, 0];
     p.hurtTime = 0; // (wakes a new hurt only: the last one's count doesn't go down in bed - the player got up at once)
     this.ui.message('正在睡觉…（' + (touchOn(this) ? '点击潜行按钮' : '按 Shift ') + '起床）', '#AAAAAA');
-  }
-  // 26.3 的草垫：和床一样的检查（距离、头顶、黑夜、怪物），但不设重生点；起来时草垫消失
-  trySleepMat(x, y, z) {
-    const p = this.player,
-      w = this.world;
-    if (Math.hypot(p.pos[0] - x - 0.5, p.pos[2] - z - 0.5) > 3) {
-      this.ui.actionBar = {
-        text: '你离草垫太远了',
-        t: performance.now()
-      };
-      return;
-    }
-    const choke = (a, b) => {
-      const id = w.getBlock(a, y + 1, b);
-      return !!(SOLIDCUBE[id] && AOCUBE[id]);
-    };
-    if (choke(x, z)) {
-      this.ui.actionBar = {
-        text: '这个草垫已被阻挡',
-        t: performance.now()
-      };
-      return;
-    }
-    const rain = clamp(this.weather || 0, 0, 1),
-      thunder = this.thunder ? rain : 0;
-    const tt = this.dayTime() < 133 ? this.dayTime() + 24000 : this.dayTime(),
-      NM = 0.26666668;
-    let sky = 15 * (tt <= 11867 ? 1 : tt < 13670 ? 1 + (NM - 1) * (tt - 11867) / 1803 : tt <= 22330 ? NM : NM + (1 - NM) * (tt - 22330) / 1803);
-    sky += (rain - thunder) * 0.3125 * (4 - sky);
-    sky += thunder * 0.52734375 * (4 - sky);
-    if (Math.floor(15 - sky) < 4) {
-      this.ui.actionBar = {
-        text: '你只能在夜间或雷暴中入睡',
-        t: performance.now()
-      };
-      return;
-    }
-    const danger = this.entities.some(e => e instanceof Mob && e.T.hostile && e.deathTime === 0 && Math.abs(e.pos[0] - x) < 8 && Math.abs(e.pos[1] - y) < 5 && Math.abs(e.pos[2] - z) < 8);
-    if (danger) {
-      this.ui.actionBar = {
-        text: '你现在不能休息，周围有怪物在游荡',
-        t: performance.now(),
-        color: '#FF5555'
-      };
-      return;
-    }
-    this.sleeping = {
-      x: x + 0.5,
-      y: y + 0.2,
-      z: z + 0.5,
-      t: 0,
-      rot: p.yaw,
-      bed: [x, y, z],
-      mat: true
-    };
-    p.vel = [0, 0, 0];
-    p.hurtTime = 0;
-    this.ui.message('正在睡觉…（' + (touchOn(this) ? '点击潜行按钮' : '按 Shift ') + '起床）', '#AAAAAA');
-  }
-  // 草垫在下界/末地：一睡就没（冒烟 + 烧掉），不爆炸
-  matBurn(x, y, z) {
-    const w = this.world;
-    if (w.getBlock(x, y, z) !== BID.grass_mat) return;
-    w.setBlock(x, y, z, 0, 0);
-    Sound.fizz([x + 0.5, y + 0.5, z + 0.5]);
-    for (let i = 0; i < 8; i++) this.particles.spawn('smoke', x + Math.random(), y + 0.3, z + Math.random(), 0, 0.05, 0);
-    this.ui.message('草垫在这个维度里烧掉了', '#FF5555');
   }
   tickSleep() {
     const s = this.sleeping,
@@ -2675,12 +2615,27 @@ class Game {
     if (s.t >= 100 || wake) {
       this.sleeping = null;
       this.standUp(s);
-      // 26.3：草垫睡一晚就没了（用一次即毁，不掉落）
-      if (s.mat && s.bed && this.world.getBlock(s.bed[0], s.bed[1], s.bed[2]) === BID.grass_mat) {
-        this.world.setBlock(s.bed[0], s.bed[1], s.bed[2], 0, 0);
-        for (let i = 0; i < 6; i++) this.particles.spawn('block', s.bed[0] + Math.random(), s.bed[1] + 0.2, s.bed[2] + Math.random(), 0, 0.03, 0, {
-          id: BID.grass_mat
-        });
+      // 26.3 稻草床：睡完就毁（官方 StrawBedBlock.destroyBed：音效 + 直接消失），两半一起拆
+      if (s.straw && s.bed) {
+        const w2 = this.world,
+          bx = s.bed[0],
+          by = s.bed[1],
+          bz = s.bed[2],
+          sid = w2.getBlock(bx, by, bz);
+        if (BLOCKS[sid] && BLOCKS[sid].strawBed) {
+          // 床位标记是 meta & 4（门的上半才是 & 8）：s.bed 记的是床头，另一半在反方向
+          const m2 = w2.getMeta(bx, by, bz),
+            D3 = DIRS[[4, 1, 5, 0][m2 & 3]],
+            head = !!(m2 & 4),
+            fx2 = head ? bx - D3[0] : bx + D3[0],
+            fz2 = head ? bz - D3[2] : bz + D3[2];
+          Sound.block('break', 'grass', [bx + 0.5, by + 0.5, bz + 0.5]);
+          w2.setBlock(bx, by, bz, 0, 0);
+          if (w2.getBlock(fx2, by, fz2) === sid) w2.setBlock(fx2, by, fz2, 0, 0);
+          for (let i = 0; i < 8; i++) this.particles.spawn('block', bx + Math.random(), by + 0.3, bz + Math.random(), 0, 0.03, 0, {
+            id: sid
+          });
+        }
       }
     }
     return true;
@@ -3841,12 +3796,6 @@ class Game {
         p.swing();
         return;
       }
-      // 26.3 的草垫：能睡一晚但不设重生点，起来就没了；下界/末地里直接烧掉
-      if (b.sleepMat) {
-        if (this.dim !== 'overworld') this.matBurn(x, y, z);else this.trySleepMat(x, y, z);
-        p.swing();
-        return;
-      }
       if (t.id === 176) {
         this.teleportEgg(x, y, z);
         p.swing();
@@ -4057,9 +4006,9 @@ class Game {
         }, tb.key === 'moss_block' ? 'moss_patch_bonemeal' : 'pale_moss_patch_bonemeal', r, [x, y + 1 + R.minY, z]);
         ok = true;
       }
-      // 26.3 的书架蘑菇：小态催成大态
-      else if (tb && tb.shroom && tst && tst.size === 'small') {
-        w.setMeta(x, y, z, Features.withProp(t.id, w.getMeta(x, y, z), 'size', 'large'));
+      // 26.3 的书架蘑菇：age 0 催到 age 1（官方 performBonemeal）
+      else if (tb && tb.key === 'shelf_mushroom' && tst && tst.age === '0') {
+        w.setMeta(x, y, z, Features.withProp(t.id, w.getMeta(x, y, z), 'age', '1'));
         ok = true;
       }
       // seagrass with water above grows tall (SeagrassBlock)

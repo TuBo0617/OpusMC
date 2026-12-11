@@ -3922,18 +3922,20 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
       check(g.player);
       for (const e of g.entities) check(e);
       for (const [k, e] of brittle) if (e.t <= now) step(g, k, e);
-      // 26.3 的书架蘑菇：踩上去轻轻弹一下（短冷却，不然就成蹦床了）
-      // 26.3 的书架蘑菇：没有碰撞箱，人从它中间穿过、落在它那一格时轻轻弹起（带音效）
+      // 26.3 书架蘑菇：官方 Blocks.SHELF_MUSHROOM 是 bounceRestitution 0.75 + 摔落伤害减半
       const fx = Math.floor(p.pos[0]),
         fy = Math.floor(p.pos[1] - 0.05),
         fz = Math.floor(p.pos[2]),
-        // 先看脚所在的那一格（蘑菇没有碰撞箱，人是站在它中间的），再往下看一格
-        fb = BLOCKS[w.getBlock(fx, fy + 1, fz)] || BLOCKS[w.getBlock(fx, fy, fz)];
+        underB = BLOCKS[w.getBlock(fx, fy, fz)],
+        feetB = BLOCKS[w.getBlock(fx, fy + 1, fz)],
+        fb = underB && underB.shroom ? underB : feetB && feetB.shroom ? feetB : null;
       const grounded = !!p.onGround;
-      if (fb && fb.shroom && grounded && p.wasAir) {
-        p.vel[1] = 0.2;
+      if (fb && grounded && p.wasAir) {
+        // 落下来越快弹得越高，最多 1.2 格/秒；顺便把下落距离清掉（摔落伤害减半到没有）
+        p.vel[1] = Math.min(1.2, 0.18 + (p.fallDist || 0) * 0.12) * 0.75;
+        p.fallDist = 0;
         p.onGround = false;
-        Sound.block('step', 'grass', [fx + 0.5, fy, fz + 0.5]);
+        Sound.block('step', 'grass', [fx + 0.5, fy + 0.5, fz + 0.5]);
       }
       p.wasAir = !grounded;
     } catch (e) {}

@@ -1862,8 +1862,11 @@ if (BID.lily_pad !== undefined) BLOCKS[BID.lily_pad].solid = true;
 // 数据表里的 brittle_ice 只有一个状态；开裂要看得出层级，这里补上 AGE 0-3 四个状态和四张贴图。
 // 官方 jar 里的 brittle_ice_1..3.png 拿不到，由 tools/gen_brittle_cracks.py 以原贴图为底程序生成
 // （同一组裂纹逐级累积），再用 tools/atlas.py 接进图集。
-// ---- 26.3 Wilderness Bound: 红色灌木与坐垫（贴图拿不到，见 tools/gen_red_shrub.py 与羊毛贴图复用） ----
+// ---- 26.3 Wilderness Bound: 红色灌木 / 坐垫 / 稻草床 / 书架蘑菇 ------------------------------------
+// 贴图与模型都取自官方 26.3 客户端（tools/import_jar_assets.py、tools/vanilla_models.py）；
+// 之前那套程序画的图已经删掉（只留 tools/gen_*.py 作为没有 jar 时的备用）。
 if (ASSETS.tiles.red_shrub !== undefined) {
+  // BushBlock：可替换、无碰撞、瞬间挖掉、易燃；贴图是官方的 16x16
   defBlock(2200, 'red_shrub', '红色灌木', {
     shape: SH_CROSS,
     tex: 'red_shrub',
@@ -1871,75 +1874,78 @@ if (ASSETS.tiles.red_shrub !== undefined) {
     needsSupport: true,
     hardness: 0,
     sound: 'grass',
-    flammable: true
+    flammable: true,
+    replaceable: true
   });
 }
+// 坐垫：官方是实体（Cushion extends BlockAttachedEntity），这里先用方块实现"能坐"的部分，
+// 贴图换成官方的 item 图；颜色 16 种，物品名与官方一致
 const CUSHIONS = [['white', '白色'], ['orange', '橙色'], ['magenta', '品红色'], ['light_blue', '淡蓝色'], ['yellow', '黄色'], ['lime', '黄绿色'], ['pink', '粉红色'], ['gray', '灰色'], ['light_gray', '淡灰色'], ['cyan', '青色'], ['purple', '紫色'], ['blue', '蓝色'], ['brown', '棕色'], ['green', '绿色'], ['red', '红色'], ['black', '黑色']];
 CUSHIONS.forEach(([c, cn], i) => {
   const cb = defBlock(2201 + i, c + '_cushion', cn + '坐垫', {
     shape: SH_BOXES,
-    boxes: () => [[1, 0, 1, 15, 4, 15]],
-    tex: c + '_wool',
+    boxes: () => [[1, 0, 1, 15, 3, 15]],
+    tex: 'cushion_' + c,
     render: 'opaque',
     solid: false,
-    // 坐垫没有碰撞箱，可以坐（vehicles.js 的 Seat）；底下的方块没了就掉
     needsSupport: true,
-    hardness: 0.3,
+    hardness: 0.4,
     sound: 'wool'
   });
-  // defBlock 只保留它认识的字段：坐垫标记（vehicles.js 的座位、canSurvive 的支撑规则）得手动补上
   cb.cushion = true;
-  // 三个同色羊毛台阶 → 三个坐垫（推进 RECIPE_DATA，由下面的 loadRecipes 统一编译；legacy 的 shaped()
-  // 会被 loadRecipes 的 RECIPES.length = 0 整个清掉）
   if (ITEM_KEY[c + '_wool_slab'] !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', c + '_cushion', 3, ['XXX'], {
     X: c + '_wool_slab'
   }]);
 });
-
-// 26.3 的草垫：三个干草块 → 四个。睡一晚，但不设重生点，用一次就没了（game.js 的 trySleepMat）；
-// 在下界/末地入睡会直接烧掉。没有碰撞箱，放在实心顶面上。
+// 稻草床（官方 StrawBedBlock extends AbstractBedBlock）：两格、4px 床垫 + 头部 5px 枕头，
+// 睡一晚就毁（官方 destroyBed：破坏音 + 直接消失）、不设重生点
 {
-  const mb = defBlock(2217, 'grass_mat', '草垫', {
+  const sb = defBlock(2217, 'straw_bed', '稻草床', {
     shape: SH_BOXES,
-    boxes: () => [[0, 0, 0, 16, 3, 16]],
-    tex: 'hay_block_top',
+    boxes: m => m & 4 ? [[0, 0, 0, 16, 4, 16], [0, 0, 0, 16, 5, 8]] : [[0, 0, 0, 16, 4, 16]],
+    tex: 'straw_bed',
     render: 'opaque',
-    solid: false,
-    needsSupport: true,
-    hardness: 0.6,
-    sound: 'grass'
+    particle: 'straw_bed_particle',
+    hardness: 0.2,
+    sound: 'grass',
+    bed: true,
+    stack: 1,
+    drops: m => m & 4 ? [] : [['straw_bed', 1]]
   });
-  mb.sleepMat = true;
-  if (ITEM_KEY.hay_block !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', 'grass_mat', 4, ['XXX'], {
+  sb.strawBed = true;
+  // 官方配方：3 个干草块
+  if (ITEM_KEY.hay_block !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', 'straw_bed', 1, ['XXX'], {
     X: 'hay_block'
   }]);
 }
-// 26.3 的书架蘑菇：小 / 大两态（骨粉催熟），长在树干或地上；大态挖掉给两个蘑菇；踩上去会轻轻弹一下
-if (ASSETS.tiles.shelf_mushroom_small !== undefined) {
+// 书架蘑菇（官方 ShelfMushroomBlock extends HorizontalDirectionalBlock implements BonemealableBlock）：
+// 贴在墙面上（facing + age 0/1），骨粉催熟，age=1 掉两个；模型是官方的 stage0/stage1（vmodels.js 末尾）
+if (ASSETS.tiles.shelf_mushroom_stage0 !== undefined) {
   const sm = defBlock(2218, 'shelf_mushroom', '书架蘑菇', {
-    shape: SH_CROSS,
-    texFn: (f, m) => ASSETS.tiles[m ? 'shelf_mushroom_large' : 'shelf_mushroom_small'],
-    solid: false,
-    needsSupport: true,
-    hardness: 0.1,
+    shape: SH_MODEL,
+    boxes: m => modelBoxes(BLOCKS[2218], m) || [[3, 8, 6, 16, 11, 16]],
+    render: 'cutout',
+    opaque: false,
+    opacity: 0,
+    hardness: 0.2,
     sound: 'grass',
-    shroom: true
+    particle: 'shelf_mushroom_particle',
+    needsSupport: true
   });
-  // defBlock 只保留它认识的字段：shroom 标记（骨粉、踩踏弹跳）手动补
+  // defBlock 只保留认识的字段
   sm.shroom = true;
-  sm.states = [{
-    size: 'small'
-  }, {
-    size: 'large'
-  }];
-  sm.drops = m => m ? [['shelf_mushroom', 2]] : [['shelf_mushroom', 1]];
-  // 一个书架蘑菇 + 碗 → 蘑菇煲
+  sm.states = [];
+  for (const age of ['0', '1']) for (const f of ['north', 'east', 'south', 'west']) sm.states.push({
+    age,
+    facing: f
+  });
+  sm.drops = m => Features.propOf(sm.id, m, 'age') === '1' ? [['shelf_mushroom', 2]] : [['shelf_mushroom', 1]];
   if (self.RECIPE_DATA && ITEM_KEY.bowl !== undefined) self.RECIPE_DATA.crafting.push(['l', 'mushroom_stew', 1, ['shelf_mushroom', 'bowl']]);
 }
-
 if (BID.brittle_ice !== undefined) {
   const b = BLOCKS[BID.brittle_ice];
-  const CRACK_TEX = ['brittle_ice', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3'].map(n => ASSETS.tiles[n] === undefined ? b.tex[0] : T(n));
+  // 官方 26.4 的四张图：brittle_ice_0..3（0 就是完好状态；旧的 brittle_ice 是 26.2 那份提取图）
+  const CRACK_TEX = ['brittle_ice_0', 'brittle_ice_1', 'brittle_ice_2', 'brittle_ice_3'].map(n => ASSETS.tiles[n] === undefined ? b.tex[0] : T(n));
   b.states = [{
     age: '0'
   }, {

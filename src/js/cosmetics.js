@@ -77,7 +77,9 @@ const Cosmetics = (() => {
   // (a super administrator - the user's account - owns every decoration this game knows, also ones the room service
   // doesn't list yet: a preview's new ones, 11-13)
   const owned = () => {
-    if (typeof Account === 'undefined' || !Account.loggedIn || !Account.data) return [];
+    // 单机化之后没有账号服务（account.js：一切解锁项视为已拥有）：装饰全部本地可用，
+    // 否则衣柜里所有帽子/宠物/前缀都是锁的，点一下只会跳到一个死掉的签到页
+    if (typeof Account === 'undefined' || !Account.loggedIn || !Account.data) return LIST.map(d => d.id);
     if (Account.data.super) return [...new Set([...LIST.map(d => d.id), ...(Account.data.owned || [])])];
     return Array.isArray(Account.data.owned) ? Account.data.owned : [];
   };
