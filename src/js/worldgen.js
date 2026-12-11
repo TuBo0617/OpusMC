@@ -11,6 +11,132 @@
 // ---------------------------------------------------------------------------
 const WG = {};
 
+// ---- 26.3 Wilderness Bound: 斑驳森林（dappled_forest）------------------------------------------
+// 26.2 的 66 个群系里没有它；以 forest 为模板，地物换成白杨树（红/橙两色，官方 trees_dappled_forest
+// 还带落叶层和云杉）、红色灌木、书架蘑菇，温度 0.6 / 降水 0.6（jar 里的 biome 定义）。
+(function addDappledForest() {
+  const D = typeof self !== 'undefined' && self.WG_DATA;
+  if (!D || !D.biome || !D.biome.forest || D.biome.dappled_forest) return;
+
+  const b = JSON.parse(JSON.stringify(D.biome.forest));
+  b.temperature = 0.6;
+  b.downfall = 0.6;
+  b.effects = {
+    fog_color: '#c0d8f0',
+    sky_color: '#8ab8e8',
+    water_color: '#3f76e4'
+  };
+  // 槽 9 的 feature 顺序必须和 forest 完全对齐（只换掉树和灌木两项）：
+  // features.js 的 FeatureSorter 是 DFS 拓扑排序，两个群系的顺序一打架就成环，环里的地物会被整个丢掉
+  // （第一版顺序不同，trees_dappled_forest 就从来没进过 ORDER，一棵树都不长）
+  b.features[9] = ['minecraft:glow_lichen', 'minecraft:forest_flowers', 'minecraft:trees_dappled_forest',
+    'minecraft:patch_red_shrub', 'minecraft:flower_default', 'minecraft:patch_grass_forest',
+    'minecraft:brown_mushroom_normal', 'minecraft:red_mushroom_normal', 'minecraft:patch_pumpkin',
+    'minecraft:patch_sugar_cane', 'minecraft:patch_firefly_bush_near_water'];
+  D.biome.dappled_forest = b;
+  D.biome_cn.dappled_forest = '斑驳森林';
+  D.biome_order.push('dappled_forest');
+
+  // 白杨树：PoplarTrunkPlacer（base 7 + rand 4，树冠底上面再长 4 格，中段伸 1-4 根横枝）
+  // + PoplarFoliagePlacer（叶子高 5-6、半径 5-6、侧面开洞 0.15），树干挂书架蘑菇（0.4）
+  const poplar = (leaf, cn) => ({
+    type: 'minecraft:tree',
+    config: {
+      below_trunk_provider: {
+        type: 'minecraft:simple_state_provider',
+        state: { Name: 'minecraft:dirt' }
+      },
+      decorators: [{ type: 'minecraft:shelf_mushroom', probability: 0.4 }],
+      foliage_placer: {
+        type: 'minecraft:poplar_foliage_placer',
+        height: { type: 'minecraft:uniform', min_inclusive: 5, max_inclusive: 6 },
+        offset: 0,
+        radius: { type: 'minecraft:uniform', min_inclusive: 5, max_inclusive: 6 },
+        side_hole_chance: 0.15
+      },
+      foliage_provider: {
+        type: 'minecraft:simple_state_provider',
+        state: { Name: 'minecraft:' + leaf, Properties: { distance: '7', persistent: 'false', waterlogged: 'false' } }
+      },
+      ignore_vines: true,
+      minimum_size: { type: 'minecraft:two_layers_feature_size', upper_size: 2 },
+      trunk_placer: {
+        type: 'minecraft:poplar_trunk_placer',
+        base_height: 7,
+        height_rand_a: 4,
+        height_rand_b: 0,
+        trunk_height_above_branches: 4,
+        branch_amount: { type: 'minecraft:uniform', min_inclusive: 1, max_inclusive: 4 }
+      },
+      trunk_provider: {
+        type: 'minecraft:simple_state_provider',
+        state: { Name: 'minecraft:poplar_log', Properties: { axis: 'y' } }
+      }
+    }
+  });
+  D.configured_feature.orange_poplar = poplar('orange_poplar_leaves', '橙色白杨');
+  D.configured_feature.red_poplar = poplar('red_poplar_leaves', '红色白杨');
+  // 倒下的白杨：4-7 格，原木上长棕色蘑菇与书架蘑菇（官方 fallen_poplar_tree）
+  D.configured_feature.fallen_poplar_tree = {
+    type: 'minecraft:fallen_tree',
+    config: {
+      log_decorators: [
+        { type: 'minecraft:attached_to_logs', block_provider: { type: 'minecraft:simple_state_provider', state: { Name: 'minecraft:brown_mushroom' } }, directions: ['up'], probability: 0.1 },
+        { type: 'minecraft:shelf_mushroom', probability: 0.8 }
+      ],
+      log_length: { type: 'minecraft:uniform', min_inclusive: 4, max_inclusive: 7 },
+      stump_decorators: [],
+      trunk_provider: { type: 'minecraft:simple_state_provider', state: { Name: 'minecraft:poplar_log', Properties: { axis: 'y' } } }
+    }
+  };
+  // 三个子地物也要各自的 placed 版本（官方 jar 里就有，selector 的 data 指向它们）；
+  // 都是「树苗能活」的 block_predicate_filter
+  const survive = {
+    type: 'minecraft:block_predicate_filter',
+    predicate: { type: 'minecraft:would_survive', state: 'minecraft:poplar_sapling' }
+  };
+  D.placed_feature.red_poplar = { feature: 'minecraft:red_poplar', placement: [survive] };
+  D.placed_feature.orange_poplar = { feature: 'minecraft:orange_poplar', placement: [survive] };
+  D.placed_feature.fallen_poplar_tree = { feature: 'minecraft:fallen_poplar_tree', placement: [survive] };
+  // 官方 trees_dappled_forest 的权重：红 200 / 橙 240 / 黄（落叶层）90 / 云杉 27 / 倒木 120
+  D.configured_feature.trees_dappled_forest = {
+    type: 'minecraft:weighted_random_selector',
+    config: {
+      features: [
+        { data: 'minecraft:red_poplar', weight: 200 },
+        { data: 'minecraft:orange_poplar', weight: 240 },
+        { data: 'minecraft:spruce', weight: 27 },
+        { data: 'minecraft:fallen_poplar_tree', weight: 120 }
+      ]
+    }
+  };
+  D.placed_feature.trees_dappled_forest = {
+    feature: 'minecraft:trees_dappled_forest',
+    placement: [
+      { type: 'minecraft:count', count: 6 },
+      { type: 'minecraft:in_square' },
+      { type: 'minecraft:surface_water_depth_filter', max_water_depth: 0 },
+      { type: 'minecraft:heightmap', heightmap: 'OCEAN_FLOOR' },
+      { type: 'minecraft:biome' }
+    ]
+  };
+  // 红色灌木：simple_block + 一片一片（官方 patch_red_shrub，count 8、trapezoid 散布）
+  D.configured_feature.red_shrub = {
+    type: 'minecraft:simple_block',
+    config: { to_place: { type: 'minecraft:simple_state_provider', state: { Name: 'minecraft:red_shrub' } } }
+  };
+  D.placed_feature.patch_red_shrub = {
+    feature: 'minecraft:red_shrub',
+    placement: [
+      { type: 'minecraft:in_square' },
+      { type: 'minecraft:heightmap', heightmap: 'WORLD_SURFACE_WG' },
+      { type: 'minecraft:biome' },
+      { type: 'minecraft:count', count: 8 },
+      { type: 'minecraft:random_offset', xz_spread: { type: 'minecraft:trapezoid', min: -7, max: 7, plateau: 0 }, y_spread: { type: 'minecraft:trapezoid', min: -3, max: 3, plateau: 0 } }
+    ]
+  };
+})();
+
 // ---- 26.4 Deep Freeze: 冰洞群系 -------------------------------------------------------------------
 // 26.2 的 worldgen 数据里没有 ice_caves（66 个群系：有 lush/dripstone/sulfur caves），这里以滴水石洞穴
 // 为模板补一份：温度 0、有降水、洞穴刷怪表留空（霜咬由 spawning.js 的补丁按群系名注入）。冰锥与冰面不在
@@ -1701,13 +1827,23 @@ const WG = {};
     const out = [];
     const add = (t, h, c, e, d, w, off, b) => out.push([[t, h, c, e, d, w, point(off)], b]);
     const surf = (t, h, c, e, w, off, b) => {
-      add(t, h, c, e, point(0), w, off, b);
-      add(t, h, c, e, point(1), w, off, b);
+      // 26.3 的斑驳森林和森林共用同一个气候格子，参数完全重叠的话 BiomeTree 只会找到先建叶子的那个
+      // （斑驳森林一个区块都不会有），所以按 weirdness 的正负把它们分开
+      let ww = w;
+      if (b === 'dappled_forest') ww = span(w[1] > 0 ? 0 : w[0], w[1] > 0 ? w[1] : 0);
+      else if (b === 'forest' && w[1] > 0) ww = span(w[0], 0);
+      add(t, h, c, e, point(0), ww, off, b);
+      add(t, h, c, e, point(1), ww, off, b);
     };
     const under = (t, h, c, e, w, off, b) => add(t, h, c, e, span(0.2, 0.9), w, off, b);
     const bottom = (t, h, c, e, w, off, b) => add(t, h, c, e, point(1.1), w, off, b);
     const neg = w => w[1] < 0;
-    const middle = (i, j, w) => neg(w) ? MIDDLE[i][j] : MIDDLE_V[i][j] || MIDDLE[i][j];
+    const middle = (i, j, w) => {
+      const base = neg(w) ? MIDDLE[i][j] : MIDDLE_V[i][j] || MIDDLE[i][j];
+      // 26.3 的斑驳森林：温带森林分出一半（同一个噪声决定，存档稳定；biome_order 里排在末尾，老存档的 id 不变）
+      if (base === 'forest' && w[1] > 0) return 'dappled_forest';
+      return base;
+    };
     const badlands = (j, w) => j < 2 ? neg(w) ? 'badlands' : 'eroded_badlands' : j < 3 ? 'badlands' : 'wooded_badlands';
     const middleOrBadlands = (i, j, w) => i === 4 ? badlands(j, w) : middle(i, j, w);
     const plateau = (i, j, w) => {

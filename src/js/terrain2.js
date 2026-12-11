@@ -1469,6 +1469,10 @@ const TREE_GROWERS = {
   cherry_sapling: {
     one: [['cherry', 1]]
   },
+  // 26.3 的白杨：树苗长成红/橙两色之一（官方 TreeGrower.POPLAR）
+  poplar_sapling: {
+    one: [['red_poplar', 0.45], ['orange_poplar', 0.55]]
+  },
   dark_oak_sapling: {
     mega: [['dark_oak', 1]]
   },

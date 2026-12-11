@@ -63,6 +63,11 @@
       T.branchEnd = intProvider(tp.branch_end_offset_from_top);
     }
     if (tt === 'bending_trunk_placer') T.bendLength = intProvider(tp.bend_length);
+    // 26.3 的白杨：树干中段向四周伸 1-4 根横向原木，树冠顶端再往上长 4 格
+    if (tt === 'poplar_trunk_placer') {
+      T.branchAmount = intProvider(tp.branch_amount);
+      T.trunkAbove = intProvider(tp.trunk_height_above_branches);
+    }
     if (tt === 'upwards_branching_trunk_placer') {
       T.exLen = intProvider(tp.extra_branch_length);
       T.exSteps = intProvider(tp.extra_branch_steps);
@@ -75,6 +80,8 @@
     if (fp.trunk_height !== undefined) T.trunkHeightP = intProvider(fp.trunk_height);
     if (fp.crown_height !== undefined) T.crownP = intProvider(fp.crown_height);
     if (fp.foliage_height !== undefined) T.foliageHeightP = intProvider(fp.foliage_height);
+    // 白杨树冠：侧面随机开洞的概率（PoplarFoliagePlacer.side_hole_chance）
+    if (T.fpType === 'poplar_foliage_placer') T.sideHole = fp.side_hole_chance !== undefined ? fp.side_hole_chance : 0;
     return T;
   }
   F.FEATURE.tree = (ctx, cfg, r, x, y, z) => {
@@ -232,6 +239,29 @@
           setDirtAt(S, x, y - 1, z);
           for (let j = 0; j < h; j++) placeLog(S, x, y + j, z);
           return [A(x, y + h, z)];
+        }
+      case 'poplar_trunk_placer':
+        {
+          // PoplarTrunkPlacer.placeTrunk：树干从下到上，到「树冠底」下面一格时向 1-4 个水平方向各伸一根原木
+          // （横向原木的 axis 跟着方向走），树冠挂在这个高度，树干本身继续长到树顶
+          setDirtAt(S, x, y - 1, z);
+          const upTo = h - T.trunkAbove(r),
+            nb = T.branchAmount(r);
+          const dirs = HDIRS.slice();
+          for (let i = dirs.length - 1; i > 0; i--) {
+            const j = r.nextInt(i + 1),
+              t = dirs[i];
+            dirs[i] = dirs[j];
+            dirs[j] = t;
+          }
+          for (let j = 0; j < h; j++) {
+            placeLog(S, x, y + j, z);
+            if (upTo - 1 === j) for (let b = 0; b < nb && b < dirs.length; b++) {
+              const d = dirs[b];
+              placeLog(S, x + d[0], y + j, z + d[1], d[0] ? 'x' : 'z');
+            }
+          }
+          return [A(x, y + upTo, z)];
         }
       case 'forking_trunk_placer':
         {
@@ -605,7 +635,32 @@
     }
     return false;
   }
+  // PoplarFoliagePlacer.shouldSkipLocation：菱形树冠（两个对角各削一格），顶上两行去掉整圈边缘，
+  // 每个侧面再按 side_hole_chance 随机多削一层
+  function poplarCut(S, i, k, l, j) {
+    const fh = S.poplarH || 0,
+      isPartial = fh - 1 === j || fh - 2 === j,
+      flip = S.poplarFlip,
+      small = flip ? (i > 0 && k > 0 || k < 0 && i < 0) : (i > 0 && k < 0 || k > 0 && i < 0);
+    return small ? l - 1 : (isPartial ? l + 1 : l);
+  }
+  function poplarSkip(S, i, j, k, l) {
+    const T = S.T,
+      r = S.r,
+      adx = Math.abs(i),
+      adz = Math.abs(k),
+      partial = T.heightP ? false : false;
+    const fh = S.poplarH;
+    const isPartial = fh - 1 === j || fh - 2 === j;
+    const flip = S.poplarFlip;
+    const small = flip ? (i > 0 && k > 0 || k < 0 && i < 0) : (i > 0 && k < 0 || k > 0 && i < 0);
+    const cut = small ? l - 1 : (isPartial ? l + 1 : l);
+    if (isPartial && (adx === l || adz === l)) return true;
+    const extra = r.nextFloat() <= (T.sideHole || 0) ? 1 : 0;
+    return !(adx + adz <= l * 2 - (cut + extra));
+  }
   function skipSigned(S, i, j, k, l, dbl) {
+    if (S.T.fpType === 'poplar_foliage_placer') return poplarSkip(S, i, j, k, l);
     if (S.T.fpType === 'dark_oak_foliage_placer' && j === 0 && dbl && (i === -l || i >= l) && (k === -l || k >= l)) return true;
     let m, n;
     if (dbl) {
@@ -630,6 +685,34 @@
       fp = T.fp,
       d = a.dbl;
     switch (T.fpType) {
+      case 'poplar_foliage_placer':
+        {
+          // PoplarFoliagePlacer.createFoliage，行偏移从 fh-1 一路到 -1，顶上两行半径收窄，
+          // 倒数第四行把中间几个树叶换成横向原木（replaceLeavesWithLog）
+          const R0 = rad + a.ro - 1;
+          S.poplarFlip = r.nextBoolean();
+          S.poplarH = fh;
+          const cy = a.y + off;
+          leavesRow(S, a.x, cy, a.z, R0 - 2, fh - 1, d);
+          leavesRow(S, a.x, cy, a.z, R0 - 1, fh - 2, d);
+          leavesRow(S, a.x, cy, a.z, R0 - 1, fh - 3, d);
+          for (let m = fh - 4; m >= 1; m--) leavesRow(S, a.x, cy, a.z, R0, m, d);
+          // 树叶里横插的原木
+          const yy = cy + fh - 4;
+          for (let dx = -R0; dx <= R0; dx++) for (let dz = -R0; dz <= R0; dz++) {
+            const adx = Math.abs(dx),
+              adz = Math.abs(dz);
+            if (adx + adz > R0 * 2 - (poplarCut(S, dx, dz, R0, fh - 4) + 2)) continue;
+            if (!((adz === 0 && R0 - adx >= 4) || (adx === 0 && R0 - adz >= 4))) continue;
+            const at = S.R.id(a.x + dx, yy, a.z + dz);
+            if (at === S.T.foliageP(r, a.x + dx, yy, a.z + dz, S.R)[0]) S.setLog(a.x + dx, yy, a.z + dz, [S.T.trunkP(r, a.x + dx, yy, a.z + dz, S.R)[0], adz === 0 ? 1 : 2]);
+          }
+          leavesRow(S, a.x, cy, a.z, R0 - 1, 0, d);
+          leavesRow(S, a.x, cy, a.z, Math.min(Math.max(R0 - 2, 1), 2), -1, d);
+          S.poplarFlip = false;
+          S.poplarH = 0;
+          return;
+        }
       case 'blob_foliage_placer':
         for (let m = off; m >= off - fh; m--) leavesRow(S, a.x, a.y, a.z, Math.max(rad + a.ro - 1 - Math.trunc(m / 2), 0), m, d);
         return;
@@ -901,6 +984,68 @@
           const b = BLOCKS[BID.bee_nest],
             idx = b.states.findIndex(s => s.facing === 'south' && s.honey_level === '0');
           D.set(spot[0], spot[1], spot[2], [BID.bee_nest, Math.max(0, idx)]);
+          return;
+        }
+      case 'shelf_mushroom':
+        {
+          // 26.3 的 ShelfMushroomDecorator：树干离地 1-4 格、随机挑两个互相垂直的方向，
+          // 每个 log 每个方向 25% 概率在贴墙那一格长一朵（age 随机 0/1），一棵树每个 log 最多一朵；
+          // 倒下的树沿原木轴向的两侧挂，且不和旁边的蘑菇挨着
+          const id = BID.shelf_mushroom;
+          if (id === undefined || !D.logs.length) return;
+          if (r.nextFloat() >= (d.probability === undefined ? 0.4 : d.probability)) return;
+          const sb = BLOCKS[id],
+            first = D.logs[0],
+            last = D.logs[D.logs.length - 1],
+            fallen = first[1] === last[1],
+            DIRV = {
+              north: [0, -1],
+              south: [0, 1],
+              east: [1, 0],
+              west: [-1, 0]
+            },
+            CW = {
+              north: 'east',
+              east: 'south',
+              south: 'west',
+              west: 'north'
+            };
+          const put = (x, y, z, f) => {
+            const age = r.nextInt(2),
+              st = sb.states.findIndex(q => q.facing === f && q.age === String(age));
+            if (st >= 0) D.set(x, y, z, [id, st]);
+          };
+          if (fallen) {
+            const dirs = first[0] !== last[0] ? ['north', 'south'] : ['east', 'west'];
+            for (const [x, y, z] of D.logs) for (const f of dirs) {
+              if (r.nextFloat() > 0.25) continue;
+              const v = DIRV[f],
+                mx = x + v[0],
+                mz = z + v[1];
+              if (!D.isAir(mx, y, mz)) continue;
+              let near = D.R.id(mx, y - 1, mz) === id;
+              for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (D.R.id(mx + ox, y, mz + oz) === id || D.R.id(x + ox, y, z + oz) === id) near = true;
+              if (!near) put(mx, y, mz, f);
+            }
+          } else {
+            const f0 = ['north', 'east', 'south', 'west'][r.nextInt(4)],
+              dirs = [f0, CW[f0]],
+              baseY = first[1];
+            for (const [x, y, z] of D.logs) {
+              const dy = y - baseY;
+              if (dy < 1 || dy > 4) continue;
+              for (const f of dirs) {
+                if (r.nextFloat() > 0.25) continue;
+                const v = DIRV[f],
+                  mx = x + v[0],
+                  mz = z + v[1];
+                if (!D.isAir(mx, y, mz)) continue;
+                if (D.R.id(mx, y - 1, mz) === id) continue;
+                put(mx, y, mz, f);
+                break;
+              }
+            }
+          }
           return;
         }
       case 'alter_ground':

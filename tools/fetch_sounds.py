@@ -45,6 +45,7 @@ GROUPS = {
     "block.wood": ["break", "step", "place", "hit", "fall"],
     "block.glass": ["break", "step", "place", "hit", "fall"],
     "block.wool": ["break", "step", "place", "hit", "fall"],
+    "block.chiseled_soulshale": ["break", "step", "place", "hit", "fall"],
 }
 
 
