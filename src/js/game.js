@@ -2570,6 +2570,9 @@ class Game {
       t: 0,
       rot: meta & 3,
       bed: [hx, y, hz],
+      // 床的两格都记下来：起床拆稻草床时不用再猜朝向 —— facing 的「床头在哪一边」在放置和睡觉两处
+      // 约定不一致，这里把点击的那格和它前后两格都记下，拆的时候只清真的是稻草床的那几格
+      bedCells: strawBed ? [[x, y, z], [x + D2[0], y, z + D2[2]], [x - D2[0], y, z - D2[2]]] : undefined,
       straw: strawBed || undefined
     };
     p.vel = [0, 0, 0];
@@ -2615,25 +2618,17 @@ class Game {
     if (s.t >= 100 || wake) {
       this.sleeping = null;
       this.standUp(s);
-      // 26.3 稻草床：睡完就毁（官方 StrawBedBlock.destroyBed：音效 + 直接消失），两半一起拆
-      if (s.straw && s.bed) {
-        const w2 = this.world,
-          bx = s.bed[0],
-          by = s.bed[1],
-          bz = s.bed[2],
-          sid = w2.getBlock(bx, by, bz);
-        if (BLOCKS[sid] && BLOCKS[sid].strawBed) {
-          // 床位标记是 meta & 4（门的上半才是 & 8）：s.bed 记的是床头，另一半在反方向
-          const m2 = w2.getMeta(bx, by, bz),
-            D3 = DIRS[[4, 1, 5, 0][m2 & 3]],
-            head = !!(m2 & 4),
-            fx2 = head ? bx - D3[0] : bx + D3[0],
-            fz2 = head ? bz - D3[2] : bz + D3[2];
-          Sound.block('break', 'grass', [bx + 0.5, by + 0.5, bz + 0.5]);
-          w2.setBlock(bx, by, bz, 0, 0);
-          if (w2.getBlock(fx2, by, fz2) === sid) w2.setBlock(fx2, by, fz2, 0, 0);
-          for (let i = 0; i < 8; i++) this.particles.spawn('block', bx + Math.random(), by + 0.3, bz + Math.random(), 0, 0.03, 0, {
-            id: sid
+      // 26.3 稻草床：睡完就毁（官方 StrawBedBlock.destroyBed：音效 + 直接消失），两格一起拆
+      if (s.straw && s.bedCells) {
+        const w2 = this.world;
+        let hit = false;
+        for (const [cx, cy, cz] of s.bedCells) {
+          if (w2.getBlock(cx, cy, cz) !== BID.straw_bed) continue;
+          if (!hit) Sound.block('break', 'grass', [cx + 0.5, cy + 0.5, cz + 0.5]);
+          hit = true;
+          w2.setBlock(cx, cy, cz, 0, 0);
+          for (let i = 0; i < 5; i++) this.particles.spawn('block', cx + Math.random(), cy + 0.3, cz + Math.random(), 0, 0.03, 0, {
+            id: BID.straw_bed
           });
         }
       }

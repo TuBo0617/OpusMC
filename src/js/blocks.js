@@ -1905,7 +1905,9 @@ CUSHIONS.forEach(([c, cn], i) => {
 // 睡一晚就毁（官方 destroyBed：破坏音 + 直接消失）、不设重生点
 {
   const sb = defBlock(2217, 'straw_bed', '稻草床', {
-    shape: SH_BOXES,
+    // 渲染用官方的 straw_bed_foot/head 模型（vmodels.js 末尾，vanilla_models.py 生成），
+    // boxes 只作碰撞/选择框用
+    shape: SH_MODEL,
     boxes: m => m & 4 ? [[0, 0, 0, 16, 4, 16], [0, 0, 0, 16, 5, 8]] : [[0, 0, 0, 16, 4, 16]],
     tex: 'straw_bed',
     render: 'opaque',
@@ -1918,6 +1920,13 @@ CUSHIONS.forEach(([c, cn], i) => {
     drops: m => m & 4 ? [] : [['straw_bed', 1]]
   });
   sb.strawBed = true;
+  // 官方 blockstates：facing × part(foot/head)，meta 低两位是 facing（east/west/south/north），
+  // bit2 是 head —— 和 bed 的位编码一致，states 按这个顺序排
+  sb.states = [];
+  for (const part of ['foot', 'head']) for (const f of ['east', 'west', 'south', 'north']) sb.states.push({
+    facing: f,
+    part
+  });
   // 官方配方：3 个干草块
   if (ITEM_KEY.hay_block !== undefined && self.RECIPE_DATA) self.RECIPE_DATA.crafting.push(['s', 'straw_bed', 1, ['XXX'], {
     X: 'hay_block'
