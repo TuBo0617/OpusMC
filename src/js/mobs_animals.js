@@ -3845,7 +3845,7 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
     } finally {
       g._speleoBusy = false;
     }
-    Sound.block('hit', 'glass', [x + 0.5, y - 0.5, z + 0.5]);
+    if (!Sound.ev('block.icicle.place', [x + 0.5, y - 0.5, z + 0.5], 0.5, 1.2)) Sound.block('hit', 'glass', [x + 0.5, y - 0.5, z + 0.5]);
   };
 
   // ---- 脆冰 ----
@@ -3867,7 +3867,7 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
       brittle.delete(key);
       w.setBlock(x, y, z, 0, 0);
       w.notify(x, y, z, BID.brittle_ice);
-      Sound.block('break', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
+      if (!Sound.ev('block.brittle_ice.break', [x + 0.5, y + 0.5, z + 0.5], 1, 1)) Sound.block('break', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
       for (let i = 0; i < 8; i++) g.particles.spawn('block', x + Math.random(), y + Math.random(), z + Math.random(), (Math.random() - 0.5) * 0.12, Math.random() * 0.1, (Math.random() - 0.5) * 0.12, {
         id: BID.brittle_ice
       });
@@ -3886,7 +3886,8 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
     }
     // 裂一级：换 AGE，贴图跟着变（blocks.js 里 brittle_ice 的 texFn）
     w.setBlock(x, y, z, BID.brittle_ice, age + 1);
-    Sound.block('hit', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
+    // 官方 block.brittle_ice.crack（裂开专用），没有就退回玻璃敲击声
+    if (!Sound.ev('block.brittle_ice.crack', [x + 0.5, y + 0.5, z + 0.5], 1, 1)) Sound.block('hit', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
     brittle.set(key, {
       t: now + TICK_DELAY,
       hard: false
@@ -3935,7 +3936,8 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
         p.vel[1] = Math.min(1.2, 0.18 + (p.fallDist || 0) * 0.12) * 0.75;
         p.fallDist = 0;
         p.onGround = false;
-        Sound.block('step', 'grass', [fx + 0.5, fy + 0.5, fz + 0.5]);
+        // 官方 block.shelf_mushroom.bounce（蘑菇专属弹跳音）
+        if (!Sound.ev('block.shelf_mushroom.bounce', [fx + 0.5, fy + 0.5, fz + 0.5], 1, 1)) Sound.block('step', 'grass', [fx + 0.5, fy + 0.5, fz + 0.5]);
       }
       p.wasAir = !grounded;
     } catch (e) {}

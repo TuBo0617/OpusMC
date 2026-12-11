@@ -2352,6 +2352,12 @@ class FallingBlock extends Entity {
       for (let k = 0; k < 8 && this.onGround && !free(y) && SOLIDCUBE[this.world.getBlock(x, y, z)]; k++) y++; // (not on a torch: that breaks it, as in vanilla)
       // a falling stalactite's tip hurts what it lands in (FallingBlockEntity.causeFallDamage, setHurtsEntities)
       if (this.hurts && this.onGround) {
+        // 26.4 的冰锥有专门的着地声（block.icicle.land），落地那一下只播一次；
+        // 不是冰锥（滴水石锥）就退回原来的材质破坏声
+        if (!this._landed) {
+          this._landed = true;
+          if (!Sound.ev('block.icicle.land', this.pos, 1, 1)) Sound.block('break', BLOCKS[this.blockId].sound, this.pos);
+        }
         const n = Math.ceil(this.y0 - this.pos[1] - 1),
           dmg = Math.min(Math.floor(n * this.hurts[0]), this.hurts[1]),
           bb = this.box();

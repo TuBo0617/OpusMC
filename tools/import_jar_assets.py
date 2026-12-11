@@ -54,7 +54,9 @@ def main():
             # 用 BOX 正好按 2x/4x 平均缩到 16（不是 2 的整数倍就退 LANCZOS）
             w, h = im.size
             if w % 16 == 0 and h % 16 == 0:
-                im = im.resize((16, 16), Image.BOX)
+                # 32/64 像素的像素画：用 NEAREST 取样而不是 BOX 平均 —— 平均会把门框、
+                # 告示牌的线条糊成一团纯色（白杨木的门第一版就是这样，看着像一块木板）
+                im = im.resize((16, 16), Image.NEAREST)
             else:
                 im = im.resize((16, 16), Image.LANCZOS)
             print("   （%dx%d 缩到 16x16）" % (w, h))

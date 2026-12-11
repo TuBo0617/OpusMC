@@ -49,6 +49,17 @@ def main():
         if "payload.src.js" in z.namelist():
             open(os.path.join(OUT, "payload.src.js"), "wb").write(z.read("payload.src.js"))
 
+    # 音效：事件表 + sounds/sfx/*.m4a（Toy 包用的是空占位，这里补上真的；
+    # 站点上 audio.js 先加载 js/sound_events.js，每个音效第一次播放才 fetch 对应的 m4a）
+    sfx_js = os.path.join(ROOT, "tools", "build_sound_events.py")
+    if os.path.isfile(sfx_js):
+        import subprocess
+        r = subprocess.run([sys.executable, sfx_js, OUT], capture_output=True, text=True)
+        if r.returncode:
+            print("音效生成失败：", r.stdout[-400:], r.stderr[-400:])
+        else:
+            print(r.stdout.strip())
+
     page = gzip.decompress(payload)
     print("站点文件：index.html %.1f KB，payload.bin %.1f MB（解压后整页 %.1f MB）" % (
         len(idx) / 1024, len(payload) / 1048576, len(page) / 1048576))

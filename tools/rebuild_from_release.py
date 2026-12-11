@@ -251,6 +251,51 @@ def thin_sounds(page, args):
 ROOM_OVERRIDE = "RoomService.base = function () { return 'https://xz.honghemc.cn:8443'; };"
 
 
+def inject_sounds(page):
+    """把页面里那段音效表换成 soundpack 里的全套（含 26.3 / 26.4 的新事件）。
+
+    外壳页面带着上一版构建写进去的事件表（26.3 那会儿的，没有 brittle_ice / icicle /
+    poplar_leaves / shelf_mushroom 这些），audio.js 一看到 window.SOUNDS 就认为音效包已就绪，
+    根本不会再去加载 js/sound_events.js —— 所以新方块的音效永远播不出来。这里直接在整页里替换。
+    """
+    import json as _json
+    try:
+        import build_sound_events as BSE
+    except ImportError:
+        return page, 0
+    events, used, sfx = BSE.collect()
+    if not events:
+        log("soundpack 不完整，跳过音效注入")
+        return page, 0
+    a = page.find("window.SOUND_EVENTS = ")
+    if a < 0:
+        log("页面里没有 SOUND_EVENTS，跳过音效注入")
+        return page, 0
+    a += len("window.SOUND_EVENTS = ")
+    b = page.find("\nwindow.SOUNDS = ", a)
+    if b < 0:
+        log("页面里找不到 SOUNDS 行，跳过音效注入")
+        return page, 0
+    old_len = b - a
+    body = _json.dumps(events, ensure_ascii=False, separators=(",", ":"))
+    page = page[:a] + body + page[b:]
+    log("音效事件表换成 soundpack 的：%d 个事件 / %d 个文件（表 %.0f KB，原 %.0f KB）" % (
+        len(events), len(used), len(body) / 1024, old_len / 1024))
+    return page, 1
+
+
+def fix_sound_bases(page):
+    """音效改回同源。
+
+    上一版构建把音效指向 jsDelivr 上的 minecraft-assets 镜像（SOUND_BASES），但那个仓库里
+    没有 sounds 目录（实测 403/404），线上每个音效都拿不到，只能退回程序合成音。
+    现在音效文件跟着站点一起发（sounds/sfx/*.m4a，见 tools/build_sound_events.py 与
+    pages/prepare.py），这里把这组地址清空，audio.js 就会用同源的 sounds/sfx/<name>.m4a。
+    """
+    page, n = re.subn(r"window\.SOUND_BASES\s*=\s*\[[^\]]*\]", "window.SOUND_BASES = []", page)
+    return page, n
+
+
 def strip_room_override(page):
     if ROOM_OVERRIDE not in page:
         return page, 0
@@ -330,6 +375,14 @@ def main():
     page, n_room = strip_room_override(page)
     if n_room:
         log("已摘掉外壳里强制指向上游服务器的补丁（%d 处）" % n_room)
+
+    page, n_snd = fix_sound_bases(page)
+    if n_snd:
+        log("音效地址改回同源（清掉 %d 处失效的镜像地址）" % n_snd)
+
+    page, n_ev = inject_sounds(page)
+    if n_ev:
+        log("音效事件表已更新")
 
     new_page, misc_used, dropped = build(page)
     if misc_used != EXPECT_MISC:

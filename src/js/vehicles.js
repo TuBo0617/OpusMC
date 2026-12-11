@@ -1237,7 +1237,10 @@ class Seat extends Entity {
     const w = this.world,
       b = BLOCKS[w.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2]))];
     if (!b || !b.cushion || !this.rider) {
-      if (this.rider) this.rider.dismount();
+      if (this.rider) {
+        if (!Sound.ev('entity.cushion.get_up', [this.pos[0], this.pos[1], this.pos[2]], 0.7, 1)) Sound.block('step', 'wool', [this.pos[0], this.pos[1], this.pos[2]]);
+        this.rider.dismount();
+      }
       this.dead = true;
       return;
     }
@@ -1260,6 +1263,7 @@ class Seat extends Entity {
           this.entities.push(seat);
         }
         p.mount(seat);
+        if (!Sound.ev('entity.cushion.sit', [x + 0.5, y + 0.25, z + 0.5], 0.8, 1)) Sound.block('step', 'wool', [x + 0.5, y + 0.25, z + 0.5]);
         p.swing();
         return;
       }

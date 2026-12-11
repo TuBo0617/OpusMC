@@ -1873,7 +1873,8 @@ if (ASSETS.tiles.red_shrub !== undefined) {
     solid: false,
     needsSupport: true,
     hardness: 0,
-    sound: 'grass',
+    // 官方 SoundType.RED_SHRUB（block.red_shrub.break / .place 是专属采样）
+    sound: 'red_shrub',
     flammable: true,
     replaceable: true
   });
@@ -1882,10 +1883,13 @@ if (ASSETS.tiles.red_shrub !== undefined) {
 // 贴图换成官方的 item 图；颜色 16 种，物品名与官方一致
 const CUSHIONS = [['white', '白色'], ['orange', '橙色'], ['magenta', '品红色'], ['light_blue', '淡蓝色'], ['yellow', '黄色'], ['lime', '黄绿色'], ['pink', '粉红色'], ['gray', '灰色'], ['light_gray', '淡灰色'], ['cyan', '青色'], ['purple', '紫色'], ['blue', '蓝色'], ['brown', '棕色'], ['green', '绿色'], ['red', '红色'], ['black', '黑色']];
 CUSHIONS.forEach(([c, cn], i) => {
+  // 官方 CushionModel：一个 16×4×16 的盒子（addBox(-31,-4,-1,16,4,16)，即 x/z 从 -8 到 8、高 0..4），
+  // 贴图用 entity/cushion/*.png 切出来的三面（顶面有绗缝、侧面是 16×4 的包边、底面纯色）
   const cb = defBlock(2201 + i, c + '_cushion', cn + '坐垫', {
     shape: SH_BOXES,
-    boxes: () => [[1, 0, 1, 15, 3, 15]],
-    tex: 'cushion_' + c,
+    boxes: () => [[0, 0, 0, 16, 4, 16]],
+    // defBlock 的 tex 只认字符串或 {side,top,bottom}；要逐面指定得用 texFaces（顺序 W E D U N S）
+    texFaces: [c + '_cushion_side', c + '_cushion_side', c + '_cushion_bottom', c + '_cushion_top', c + '_cushion_side', c + '_cushion_side'],
     render: 'opaque',
     solid: false,
     needsSupport: true,
@@ -1907,7 +1911,8 @@ CUSHIONS.forEach(([c, cn], i) => {
     render: 'opaque',
     particle: 'straw_bed_particle',
     hardness: 0.2,
-    sound: 'grass',
+    // 官方 SoundType.STRAW_BED（带 break_leave 这个离床专用事件）
+    sound: 'straw_bed',
     bed: true,
     stack: 1,
     drops: m => m & 4 ? [] : [['straw_bed', 1]]
@@ -1927,8 +1932,9 @@ if (ASSETS.tiles.shelf_mushroom_stage0 !== undefined) {
     render: 'cutout',
     opaque: false,
     opacity: 0,
-    hardness: 0.2,
-    sound: 'grass',
+    hardness: 0,
+    // 官方：Properties.of() 没写 strength，默认 0（瞬间破坏）；SoundType.SHELF_MUSHROOM 有专属弹跳音
+    sound: 'shelf_mushroom',
     particle: 'shelf_mushroom_particle',
     needsSupport: true
   });
