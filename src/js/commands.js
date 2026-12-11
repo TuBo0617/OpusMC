@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 const CMD_ITEMS = () => Object.keys(ITEM_KEY);
 const CMD_MOBS = () => [...Object.keys(MOB_TYPES), 'ender_dragon', 'tnt'];
-const CMD_STRUCTS = ['village', 'stronghold', 'fortress', 'bastion_remnant', 'pillager_outpost', 'ancient_city', 'trial_chambers', 'trail_ruins', 'desert_pyramid', 'jungle_pyramid', 'swamp_hut', 'igloo', 'shipwreck', 'ocean_ruin_cold', 'ocean_ruin_warm', 'ruined_portal', 'mineshaft', 'buried_treasure', 'end_city', 'monument', 'mansion'];
+const CMD_STRUCTS = ['village', 'stronghold', 'fortress', 'bastion_remnant', 'pillager_outpost', 'ancient_city', 'trial_chambers', 'trail_ruins', 'desert_pyramid', 'jungle_pyramid', 'swamp_hut', 'igloo', 'shipwreck', 'ocean_ruin_cold', 'ocean_ruin_warm', 'ruined_portal', 'mineshaft', 'buried_treasure', 'end_city', 'monument', 'mansion', 'abandoned_camp'];
 const CMD_PLAYERS = g => ['@s', '@p', '@a', ...(g.net ? [...g.net.players.values()].filter(Boolean) : [])];
 const CMD_DIMS = ['overworld', 'nether', 'end'];
 const CMD_MODES = ['survival', 'creative', 'spectator', 'adventure'];

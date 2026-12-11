@@ -19,11 +19,23 @@
   // the templates are unpacked on first use: the page only places structures itself when it has no workers
   let BLOB = null,
     readyP = null;
+  const unzip = async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const ds = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(ds).arrayBuffer());
+  };
   Object.defineProperty(SG, 'ready', {
     get: () => readyP || (readyP = (async () => {
-      const bin = Uint8Array.from(atob(self.STRUCT_BLOB), c => c.charCodeAt(0));
-      const ds = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
-      BLOB = new Uint8Array(await new Response(ds).arrayBuffer());
+      BLOB = await unzip(self.STRUCT_BLOB);
+      // 26.3 Wilderness Bound's abandoned camp templates are a second gzip block after the 26.2 one
+      // (tools/build_camp.py); their offsets already count the 26.2 records, so the two simply join
+      if (self.STRUCT_CAMP_BLOB) {
+        const camp = await unzip(self.STRUCT_CAMP_BLOB);
+        const all = new Uint8Array(BLOB.length + camp.length);
+        all.set(BLOB, 0);
+        all.set(camp, BLOB.length);
+        BLOB = all;
+      }
     })())
   });
 

@@ -184,7 +184,7 @@ Game.prototype.structureExtras = function (ch, saved) {
       b = BLOCKS[id];
     if (!b) continue;
     const k = `${x},${y},${z}`,
-      chest = b.key === 'chest' || b.key === 'barrel' || b.key === 'trapped_chest';
+      chest = b.key === 'chest' || b.key === 'barrel' || b.key === 'trapped_chest' || /_copper_chest$/.test(b.key);
     if (type === 'loot' && chest) {
       if (!this.blockEntities.has(k)) this.blockEntities.set(k, {
         type: 'chest',

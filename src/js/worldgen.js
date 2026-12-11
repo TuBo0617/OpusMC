@@ -266,6 +266,15 @@ const WG = {};
   };
 })();
 
+// ---- 26.3 Wilderness Bound: 废弃营地的树林池用到的特征名 --------------------------------------------
+// 营地（structgen.js 的 feature_pool_element）直接按名字放 placed feature；26.2 没有
+// bamboo_in_structure 这个名字（26.3 竹林营地拿来长竹子），用现成的 bamboo 顶上
+(function () {
+  const D = typeof self !== 'undefined' && self.WG_DATA;
+  if (!D || !D.placed_feature || !D.placed_feature.bamboo || D.placed_feature.bamboo_in_structure) return;
+  D.placed_feature.bamboo_in_structure = D.placed_feature.bamboo;
+})();
+
 // ---- 26.4 Deep Freeze: 冰洞群系 -------------------------------------------------------------------
 // 26.2 的 worldgen 数据里没有 ice_caves（66 个群系：有 lush/dripstone/sulfur caves），这里以滴水石洞穴
 // 为模板补一份：温度 0、有降水、洞穴刷怪表留空（霜咬由 spawning.js 的补丁按群系名注入）。冰锥与冰面不在
