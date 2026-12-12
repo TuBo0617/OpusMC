@@ -3034,7 +3034,8 @@ const WG = {};
           if (runTop + 1 < H && under(runTop + minY) && biomeAt(lx, runTop, lz) === idx && len >= 2 && rnd() < 0.18) {
             const L = Math.min(len, 2 + (rnd() * 4 | 0));
             for (let k = 0; k < L; k++) {
-              const th = k === 0 ? 0 : k === L - 1 ? 6 : k === L - 2 ? 2 : 4; // base/tip/frustum/middle（朝下）
+              // base 那一节贴着天花板 → attached=true（状态表里 10..19 是 attached 的 10 个，顺序同 0..9）
+              const th = k === 0 ? 10 : k === L - 1 ? 6 : k === L - 2 ? 2 : 4; // base(attached)/tip/frustum/middle（朝下）
               put(lx, runTop - k, lz, IC, th);
             }
           }

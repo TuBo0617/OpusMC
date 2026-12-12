@@ -1888,6 +1888,21 @@ class Game {
   icicleUpdate(x, y, z, id) {
     this.speleothemUpdate(x, y, z, id);
   }
+  // 26.4 冰锥的 attached 状态（官方 SpeleothemBlock.isStalactiteStartPos / isStalagmiteStartPos）：
+  // 根侧（朝下的是上方，朝上的是下方）的邻居不是同种冰锥时为 true，模型上多一圈底座。
+  // 按 thickness / vertical_direction / attached 三个属性精确找状态：F.withProp 对「状态里没有该属性」
+  // 的项是跳过的，用它设 attached 会命中第一个没有 attached 的状态（永远改不过来）。
+  icicleMeta(x, y, z, down, th) {
+    const id = BID.icicle,
+      st = BLOCKS[id].states || [],
+      rooted = this.world.getBlock(x, down ? y + 1 : y - 1, z) !== id,
+      wantDir = down ? 'down' : 'up';
+    for (let i = 0; i < st.length; i++) {
+      const s = st[i];
+      if (s.thickness === th && s.vertical_direction === wantDir && (s.attached === 'true') === rooted) return i;
+    }
+    return -1;
+  }
   speleothemUpdate(x, y, z, id) {
     // 生长/整列重排期间不要被邻居更新打断：否则每放一块都要按邻居重算一遍，形状被算回去
     if (this._speleoBusy) return;
@@ -1918,7 +1933,11 @@ class Game {
       }
       return;
     }
-    const nm = F.withProp(id, m, 'thickness', this.dripThickness(x, y, z, down, F.propOf(id, m, 'thickness') === 'tip_merge', id));
+    let nm = F.withProp(id, m, 'thickness', this.dripThickness(x, y, z, down, F.propOf(id, m, 'thickness') === 'tip_merge', id));
+    if (id === BID.icicle) {
+      const k = this.icicleMeta(x, y, z, down, F.propOf(id, nm, 'thickness'));
+      if (k >= 0) nm = k;
+    }
     if (nm !== m) w.setBlock(x, y, z, id, nm);
   }
   // SpeleothemBlock.calculateSpeleothemThickness: a tip at the free end (merged with one pointing back at it), then
@@ -4374,6 +4393,11 @@ class Game {
         if (!this.supported(px, py, pz, placeId, st(down))) return;
       }
       meta = Features.withProp(placeId, st(down), 'thickness', this.dripThickness(px, py, pz, down, !p.sneaking, placeId));
+      // 26.4 的冰锥在放置时就把 attached 定下来（IcicleBlock.getStateForPlacement 的 isStartPos）
+      if (pb.key === 'icicle') {
+        const k = this.icicleMeta(px, py, pz, down, Features.propOf(placeId, meta, 'thickness'));
+        if (k >= 0) meta = k;
+      }
     }
     // a light block's item gives light 15 (it was 0: no light at all)
     if (pb.key === 'light' && pb.states) meta = Features.withProp(placeId, meta, 'level', '15');

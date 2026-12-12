@@ -31724,3 +31724,21 @@ self.BLOCK_TAGS = {
   add('replaceable_by_trees', LEAVES);
   add('replaceable_by_mushrooms', LEAVES);
 })();
+
+
+// ---- 26.4: 冰锥的 attached 状态（tools/gen_icicle_attached.py）;
+(function () {
+  var B = self.BLOCK_DATA;
+  if (!B) return;
+  for (var i = 0; i < B.length; i++) {
+    if (B[i].key !== 'icicle') continue;
+    var st = B[i].states || [];
+    if (st.length !== 10) return; // 已经打过补丁
+    // 官方状态顺序 = attached, thickness, vertical_direction；把 attached=false 的 10 个保持原样，
+    // attached=true 的 10 个按同样的 thickness/vertical_direction 顺序接在后面（老存档的 meta 不用改）
+    for (var j = 0; j < 10; j++) {
+      st.push({ attached: 'true', thickness: st[j].thickness, vertical_direction: st[j].vertical_direction });
+    }
+    return;
+  }
+})();
