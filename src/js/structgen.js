@@ -722,36 +722,58 @@
     };
   };
 
-  // nearest start of a structure (name prefix) around a chunk, searching rings of placement regions
-  SG.locate = function (gen, name, cx, cz, maxRing = 12) {
-    for (const set of setsFor(gen)) set._has = set.list.some(e => e.name.startsWith(name));
+  // nearest start of a structure around a chunk.
+  // `name` is a name prefix ('village'), or an array of exact structure names (an explorer map's structure tag).
+  // Sets placed at spacing 1 (buried treasure, mineshafts) have a candidate in every chunk, so for those the ring
+  // search is a plain sweep of the chunks round the centre instead.
+  // `maxDist` (blocks) stops the search once the nearest start found is close enough: an explorer map only wants a
+  // structure within a reasonable ride, and searching the whole placement grid took tens of seconds.
+  const DENSE_RING = 3; // how far a spacing-1 set is swept (7 x 7 chunks)
+  SG.locate = function (gen, name, cx, cz, maxRing = 12, maxDist = 0) {
+    const exact = Array.isArray(name) ? new Set(name.map(strip)) : null;
+    const hit = n => exact ? exact.has(n) : n.startsWith(name);
+    for (const set of setsFor(gen)) set._has = set.list.some(e => hit(e.name));
     let best = null;
+    const take = s => {
+      if (!hit(s.name)) return;
+      const x = s.box[0] + s.box[3] >> 1,
+        z = s.box[2] + s.box[5] >> 1,
+        d = Math.hypot(x - cx * 16, z - cz * 16);
+      // (a fortress start has no pieces here: its builder runs on the main thread)
+      const y = s.pieces.length ? s.pieces[0].box[1] : s.fortress ? s.fortress[1] : s.box[1];
+      if (!best || d < best.d) best = {
+        name: s.name,
+        x,
+        y,
+        z,
+        d
+      };
+    };
     for (let ring = 0; ring <= maxRing && !best; ring++) {
       for (const set of setsFor(gen)) {
         if (!set._has) continue;
         const sp = set.spacing,
           ri0 = Math.floor(cx / sp),
           rj0 = Math.floor(cz / sp);
+        if (sp <= 1) {
+          // every chunk is a candidate: walk the ring of chunks. Their starts are built on demand and a chunk of a
+          // dense set is not cheap (a mineshaft is a whole corridor system), so the sweep is capped well below the
+          // placement rings - vanilla's search stops after a few hundred chunks too.
+          if (ring > DENSE_RING) continue;
+          for (let a = -ring; a <= ring; a++) for (let b = -ring; b <= ring; b++) {
+            if (Math.max(Math.abs(a), Math.abs(b)) !== ring) continue;
+            for (const s of startsAt(gen, cx + a, cz + b)) take(s);
+          }
+          continue;
+        }
         for (let a = -ring; a <= ring; a++) for (let b = -ring; b <= ring; b++) {
           if (Math.max(Math.abs(a), Math.abs(b)) !== ring) continue;
           const p = potential(set, gen.rs.seed, (ri0 + a) * sp, (rj0 + b) * sp);
-          for (const s of startsAt(gen, p[0], p[1])) {
-            if (!s.name.startsWith(name)) continue;
-            const x = s.box[0] + s.box[3] >> 1,
-              z = s.box[2] + s.box[5] >> 1,
-              d = Math.hypot(x - cx * 16, z - cz * 16);
-            // (a fortress start has no pieces here: its builder runs on the main thread)
-            const y = s.pieces.length ? s.pieces[0].box[1] : s.fortress ? s.fortress[1] : s.box[1];
-            if (!best || d < best.d) best = {
-              name: s.name,
-              x,
-              y,
-              z,
-              d
-            };
-          }
+          for (const s of startsAt(gen, p[0], p[1])) take(s);
         }
       }
+      // close enough: stop here rather than widen the search
+      if (best && maxDist && best.d <= maxDist) break;
     }
     return best;
   };

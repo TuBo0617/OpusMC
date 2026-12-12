@@ -144,7 +144,8 @@
           post({
             type: 'locate',
             id: m.id,
-            r: SG.locate(genFor(m.dim || 'overworld'), m.name, m.cx, m.cz)
+            // (an explorer map passes a distance: the search stops at the first start close enough)
+            r: SG.locate(genFor(m.dim || 'overworld'), m.name, m.cx, m.cz, m.ring || 12, m.dist || 0)
           });
         } else if (m.type === 'biomes') {
           // vanilla's 3D biomes (one per 4 x 4 x 4 cell, indices into biome_order) of some chunks, for turning a save

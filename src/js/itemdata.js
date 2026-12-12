@@ -8258,3 +8258,19 @@ self.ITEM_DATA = [{
   var I = self.ITEM_DATA || (self.ITEM_DATA = []);
   I.push({"key":"chiseled_soulshale","stack":64,"tab":"building_blocks"});
 })();
+
+// ---- 26.3 Wilderness Bound：探险家地图（tools/build_map_items.py）
+;(function () {
+  var I = self.ITEM_DATA || (self.ITEM_DATA = []);
+  var add = [
+  {"key":"abandoned_camp_map","stack":1,"tab":"tools_and_utilities","id":3075,"cn":"废弃营地地图","tex":"i_abandoned_camp_map","rar":"uncommon"},
+  {"key":"buried_ancient_city_map","stack":1,"tab":"tools_and_utilities","id":3076,"cn":"埋藏的远古城市地图","tex":"i_buried_ancient_city_map","rar":"uncommon"},
+  {"key":"buried_mineshaft_map","stack":1,"tab":"tools_and_utilities","id":3077,"cn":"埋藏的废弃矿井地图","tex":"i_buried_mineshaft_map","rar":"uncommon"},
+  {"key":"buried_trial_chambers_map","stack":1,"tab":"tools_and_utilities","id":3078,"cn":"埋藏的试炼密室地图","tex":"i_buried_trial_chambers_map","rar":"uncommon"},
+  {"key":"desert_pyramid_map","stack":1,"tab":"tools_and_utilities","id":3079,"cn":"沙漠神殿地图","tex":"i_desert_pyramid_map","rar":"uncommon"},
+  {"key":"jungle_pyramid_map","stack":1,"tab":"tools_and_utilities","id":3080,"cn":"丛林神庙地图","tex":"i_jungle_pyramid_map","rar":"uncommon"},
+  {"key":"warm_ocean_ruins_map","stack":1,"tab":"tools_and_utilities","id":3081,"cn":"暖水海洋废墟地图","tex":"i_warm_ocean_ruins_map","rar":"uncommon"},
+  {"key":"woodland_mansion_map","stack":1,"tab":"tools_and_utilities","id":3082,"cn":"林地府邸地图","tex":"i_woodland_mansion_map","rar":"uncommon"}
+  ];
+  for (var i = 0; i < add.length; i++) I.push(add[i]);
+})();

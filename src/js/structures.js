@@ -22,26 +22,47 @@ const Loot = function () {
     }
     return 1;
   };
-  const condOk = (conds, r) => !conds || conds.every(c => {
+  // `at` is where the loot is being rolled (a chest's position): vanilla's location_check predicates look at it
+  const condOk = (conds, r, at) => !conds || conds.every(c => {
     const t = strip(c.condition);
     if (t === 'random_chance') return r() < (typeof c.chance === 'number' ? c.chance : num(c.chance, r));
-    if (t === 'inverted') return !condOk([c.term], r);
+    if (t === 'inverted') return !condOk([c.term], r, at);
+    // (the camp's map entries are 'not in this biome': a chest in a bamboo jungle offers no bamboo camp map)
+    if (t === 'location_check') return locationOk(c.predicate, at);
     return true;
   });
+  // LootItemCondition's LocationCheck: the few predicate fields that matter here (biomes)
+  function locationOk(pred, at) {
+    if (!pred || typeof pred !== 'object') return true;
+    const bio = pred.biomes;
+    if (bio === undefined || !at) return true;
+    const g = typeof game !== 'undefined' && game;
+    const vb = g && g.vbiomeAt ? g.vbiomeAt(Math.floor(at[0]), Math.floor(at[2])) : null;
+    if (!vb) return true; // (no world yet: leave the entry in)
+    const here = String(vb.name || '').replace('minecraft:', '');
+    const want = [].concat(bio).map(b => strip(String(b).replace(/^#/, '')));
+    // a tag in the predicate: this game has no biome tags, so compare the names it lists in STRUCT_DATA if any
+    const hit = want.some(b => {
+      if (b === here) return true;
+      const tag = self.STRUCT_DATA && self.STRUCT_DATA.biome_tags && self.STRUCT_DATA.biome_tags[b];
+      return !!(tag && tag.some(x => strip(x) === here));
+    });
+    return hit;
+  }
   const itemId = k => {
     k = strip(k);
     return ITEM_KEY[k] !== undefined ? ITEM_KEY[k] : BID[k] !== undefined && ITEMS[BID[k]] ? BID[k] : null;
   };
-  function applyFns(stack, fns, r) {
+  function applyFns(stack, fns, r, at) {
     for (const f of fns || []) {
-      if (!condOk(f.conditions, r)) continue;
+      if (!condOk(f.conditions, r, at)) continue;
       const t = strip(f.function);
       if (t === 'set_count') stack.count = Math.max(0, Math.floor(f.add ? stack.count + num(f.count, r) : num(f.count, r)));else if (t === 'set_damage' && ITEMS[stack.id] && ITEMS[stack.id].durability) stack.dmg = Math.floor(ITEMS[stack.id].durability * (1 - num(f.damage, r)));else if (t === 'set_potion' && f.id) stack.pot = strip(f.id);
     }
-    return stack;
+    return applyMapFns(stack, fns, r, at);
   }
-  function expand(entry, r, out) {
-    if (!condOk(entry.conditions, r)) return false;
+  function expand(entry, r, out, at) {
+    if (!condOk(entry.conditions, r, at)) return false;
     const t = strip(entry.type);
     switch (t) {
       case 'item':
@@ -52,7 +73,7 @@ const Loot = function () {
               id,
               count: 1,
               dmg: 0
-            }, entry.functions, r);
+            }, entry.functions, r, at);
             if (s.count > 0) out.push(s);
           }
           return true;
@@ -62,57 +83,72 @@ const Loot = function () {
       case 'loot_table':
         {
           const v = typeof entry.value === 'string' ? strip(entry.value) : null;
-          if (v) out.push(...roll(v, r));
+          if (v) out.push(...roll(v, r, at));
           return true;
         }
       case 'alternatives':
-        for (const c of entry.children || []) if (expand(c, r, out)) return true;
+        for (const c of entry.children || []) if (expand(c, r, out, at)) return true;
         return false;
       case 'group':
-        for (const c of entry.children || []) expand(c, r, out);
+        for (const c of entry.children || []) expand(c, r, out, at);
         return true;
       case 'sequence':
-        for (const c of entry.children || []) if (!expand(c, r, out)) return false;
+        for (const c of entry.children || []) if (!expand(c, r, out, at)) return false;
         return true;
     }
     return true;
   }
-  function roll(name, r) {
+  function roll(name, r, at) {
     const T = self.STRUCT_DATA && self.STRUCT_DATA.loot[strip(name)];
     const out = [];
     if (!T) return out;
     for (const pool of T.pools || []) {
-      if (!condOk(pool.conditions, r)) continue;
+      if (!condOk(pool.conditions, r, at)) continue;
       const n = Math.floor(num(pool.rolls, r));
       for (let i = 0; i < n; i++) {
-        const ents = pool.entries.filter(e => condOk(e.conditions, () => 0.5));
-        let tot = 0;
-        for (const e of ents) {
-          var _e$weight;
-          tot += (_e$weight = e.weight) !== null && _e$weight !== void 0 ? _e$weight : 1;
-        }
-        if (!tot) continue;
-        let k = r() * tot,
-          pick = ents[0];
-        for (const e of ents) {
-          var _e$weight2;
-          k -= (_e$weight2 = e.weight) !== null && _e$weight2 !== void 0 ? _e$weight2 : 1;
-          if (k < 0) {
-            pick = e;
+        // vanilla picks an entry by weight, then rolls it; an entry whose conditions fail is picked again from the
+        // entries left (LootPool.addRandomItems). Taking the first pick only lost whole rolls: the camp's map pool is
+        // eight entries of the same item, each 'not in that biome', so at a dappled forest camp every pick failed and
+        // the pool produced nothing at all.
+        let pool2 = pool.entries.slice(),
+          got = null;
+        for (let guard = 0; guard < 64 && pool2.length; guard++) {
+          const ents = pool2.filter(e => condOk(e.conditions, () => 0.5, at));
+          if (!ents.length) break;
+          let tot = 0;
+          for (const e of ents) {
+            var _e$weight;
+            tot += (_e$weight = e.weight) !== null && _e$weight !== void 0 ? _e$weight : 1;
+          }
+          if (!tot) break;
+          let k = r() * tot,
+            pick = ents[0];
+          for (const e of ents) {
+            var _e$weight2;
+            k -= (_e$weight2 = e.weight) !== null && _e$weight2 !== void 0 ? _e$weight2 : 1;
+            if (k < 0) {
+              pick = e;
+              break;
+            }
+          }
+          const one = [];
+          const ok = expand(pick, r, one, at);
+          if (ok) {
+            got = one;
             break;
           }
+          pool2 = pool2.filter(e => e !== pick); // (its conditions said no: try another)
         }
-        const got = [];
-        expand(pick, r, got);
-        for (const s of got) out.push(applyFns(s, pool.functions, r));
+        for (const s of got || []) out.push(applyFns(s, pool.functions, r, at));
       }
     }
-    for (const s of out) applyFns(s, T.functions, r);
+    for (const s of out) applyFns(s, T.functions, r, at);
     return out.filter(s => s.count > 0);
   }
-  // LootTable.fill: split stacks over random empty slots
-  function fill(slots, name, r) {
-    const items = roll(name, r);
+  // LootTable.fill: split stacks over random empty slots. `at` is the container's position, for the functions that
+  // need one (an explorer map centres on the chest it was found in until the search answers).
+  function fill(slots, name, r, at) {
+    const items = roll(name, r, at);
     const empty = [];
     for (let i = 0; i < slots.length; i++) if (!slots[i]) empty.push(i);
     for (let i = empty.length - 1; i > 0; i--) {
@@ -151,10 +187,73 @@ const Loot = function () {
       slots[empty.pop()] = s;
     }
   }
+  // ---- explorer maps (26.3) -------------------------------------------------------------------------
+  // A loot entry can name a structure tag ('#minecraft:on_treasure_maps') and ask for a map that points at the
+  // nearest one: vanilla's ExplorationMapFunction. The search itself runs in the generation worker (SG.locate),
+  // because only it has the generator that knows where the structure sets put their starts. The map is made at
+  // once with the place asked for; until the worker answers, the stack carries `pending` and the map's centre
+  // is the chest's own position - and the answer only moves the centre, so a late answer is harmless.
+  // A destination that finds nothing is discarded, as vanilla's map_id filter would (on_fail: discard).
+  const mapDest = name => {
+    const D = self.STRUCT_DATA;
+    const t = String(name || '').replace(/^#/, '').replace('minecraft:', '');
+    const list = D && D.structure_tags && D.structure_tags[t];
+    return list && list.length ? list : null;
+  };
+  function applyMapFns(stack, fns, r, at) {
+    for (const f of fns || []) {
+      const t = strip(f.function);
+      if (t === 'set_name' && f.name) {
+        // vanilla's set_name with a translate key: the tooltip shows the language entry, so the item keeps its
+        // own name (every camp map is the same item; the name only says which camp it points at)
+        stack.mapName = strip(f.name.translate || f.name.text || '');
+      } else if (t === 'exploration_map') {
+        // (vanilla's ExplorationMapFunction defaults to a treasure map when the entry names no destination -
+        // the shipwreck and ocean ruin maps of 26.2 are written that way)
+        const dest = mapDest(f.destination || '#minecraft:on_treasure_maps');
+        if (!dest) {
+          stack.count = 0; // (a structure this game has no set for: vanilla discards it too)
+          continue;
+        }
+        stack.mapDest = dest;
+        stack.mapDeco = strip(f.decoration || 'red_x');
+        stack.mapZoom = f.zoom === undefined ? 1 : +f.zoom;
+        stack.mapAt = at || null;
+        stack.pending = true;
+      }
+    }
+    return stack;
+  }
+  // the map the game makes for a stack (called from Game.prototype.fillLoot when it knows the chest's position)
+  function makeExplorerMap(stack, g, x, y, z, be, slot) {
+    const dest = stack.mapDest;
+    if (!dest || !g) return stack;
+    const id = g.newMap(null, 0, {
+      cx: x,
+      cz: z
+    });
+    const m = g.mapData(id);
+    if (m) {
+      m.dest = dest;
+      m.deco = stack.mapDeco || 'red_x';
+      m.pending = true;
+      // the name goes with the map, not just the stack: a copy or a zoom keeps it (the tooltip reads it from here)
+      if (stack.mapName) m.name = stack.mapName;
+      // where it sits while the search runs: a map that finds no structure is dropped from there (vanilla's
+      // map_id filter with on_fail: discard), and the search answers long after the container was filled
+      if (be && slot !== undefined && typeof MapSearch !== 'undefined') MapSearch.own(id, be, slot);
+    }
+    stack.mapId = id;
+    delete stack.pending;
+    return stack;
+  }
   return {
     roll,
     fill,
-    itemId
+    itemId,
+    applyMapFns,
+    makeExplorerMap,
+    mapDest
   };
 }();
 

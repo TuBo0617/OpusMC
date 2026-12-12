@@ -30217,3 +30217,29 @@ window.ENTITY_DATA = {
     }
   }
 };
+
+// ---- 26.3 Wilderness Bound：探险家地图的中文名（tools/build_map_lang.py）
+;(function () {
+  var E = window.ENTITY_DATA;
+  var L = E && E.extra && E.extra.lang;
+  if (!L) return;
+  var add = {
+    "filled_map.bamboo_camp_map": "竹林营地地图",
+    "filled_map.birch_forest_camp_map": "白桦森林营地地图",
+    "filled_map.cherry_grove_camp_map": "樱花树林营地地图",
+    "filled_map.dappled_forest_camp_map": "斑驳森林营地地图",
+    "filled_map.flower_forest_camp_map": "繁花森林营地地图",
+    "filled_map.pale_garden_camp_map": "苍白之园营地地图",
+    "filled_map.swamp_camp_map": "沼泽营地地图",
+    "filled_map.windswept_forest_camp_map": "风袭森林营地地图",
+    "filled_map.buried_treasure": "藏宝图",
+    "filled_map.ancient_city": "远古城市地图",
+    "filled_map.trial_chambers": "试炼密室地图",
+    "filled_map.mineshaft": "废弃矿井地图",
+    "filled_map.desert_pyramid": "沙漠神殿地图",
+    "filled_map.jungle_temple": "丛林神庙地图",
+    "filled_map.ocean_ruin_warm": "暖水海洋废墟地图",
+    "filled_map.woodland_mansion": "林地府邸地图"
+  };
+  for (var k in add) L[k] = add[k];
+})();

@@ -2699,7 +2699,15 @@ class Game {
     const r = RNG(hashStr('loot' + this.world.seed + ':' + x + ':' + y + ':' + z));
     // vanilla loot table of a structure chest
     if (be.loot) {
-      if (typeof Loot !== 'undefined') Loot.fill(be.slots, be.loot, r);
+      if (typeof Loot !== 'undefined') {
+        Loot.fill(be.slots, be.loot, r, [x, y, z]);
+        // explorer maps (26.3): the entry asked for a map pointing at a structure; the map is made here, where the
+        // chest's position is known, and the search for the structure is asked of the generation worker
+        for (let i = 0; i < be.slots.length; i++) {
+          const s = be.slots[i];
+          if (s && s.mapDest && s.mapId == null) Loot.makeExplorerMap(s, this, x, y, z, be, i);
+        }
+      }
       delete be.loot;
       return;
     }

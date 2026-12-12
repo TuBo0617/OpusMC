@@ -572,7 +572,10 @@ Game.prototype.updateMap = function (m) {
     const p = this.player;
     if (p && this.state === 'play' && !this.net) for (const st of [p.inv.held, p.inv.slots[40]]) if (st && keyOf3(st) === 'filled_map' && st.mapId != null) {
       const m = this.mapData(st.mapId);
-      if (m) this.updateMap(m);
+      if (m) {
+        if (m.pending) MapSearch.update(this, m, st.mapId); // (an explorer map still looking for its structure)
+        this.updateMap(m);
+      }
     }
     return r;
   };
@@ -599,6 +602,103 @@ Game.prototype.updateMap = function (m) {
     }
   };
 })();
+// ---- explorer maps (26.3): ask the generation worker where the structure is -----------------------------------
+// The map is made at the chest with its centre on the chest; this moves the centre onto the structure once the
+// worker answers, and drops the map (as vanilla's map_id filter does) when there is none. One search at a time:
+// the worker's generator is also making chunks, and a map is worth a moment's wait.
+const MapSearch = function () {
+  const queue = [];
+  const owned = new Map(); // map id -> [block entity, slot] while its search runs
+  let busy = false;
+  function kick() {
+    const g = typeof game !== 'undefined' && game;
+    if (busy || !queue.length || !g || !g.genPool || !g.world || !g.world.gen2) return;
+    const job = queue[0];
+    busy = true;
+    const done = r => {
+      busy = false;
+      queue.shift();
+      job.cb(r);
+      kick();
+    };
+    try {
+      g.genPool.request({
+        type: 'locate',
+        name: job.dest,
+        cx: job.cx >> 4,
+        cz: job.cz >> 4,
+        dim: job.dim || 'overworld',
+        // a map wants a structure a ride away, not the far side of the world: 8 placement rings and 3000 blocks
+        ring: 8,
+        dist: 3000
+      }, m => done(m && m.r ? m.r : null));
+    } catch (e) {
+      done(null);
+    }
+  }
+  return {
+    // the nearest start of a structure tag around a world position
+    find(g, dest, x, z, dim, cb) {
+      queue.push({
+        g,
+        dest,
+        cx: x,
+        cz: z,
+        dim,
+        cb
+      });
+      kick();
+    },
+    // remember where the map sits, so a search that finds nothing can drop it
+    own(id, be, slot) {
+      owned.set(+id, [be, slot]);
+    },
+    // the map's own search: centre it on the structure, or discard the map
+    update(g, m, id) {
+      if (!m || !m.pending || !m.dest) return;
+      if (m.searching) return;
+      m.searching = true;
+      const key = id === undefined ? null : +id;
+      this.find(g, m.dest, m.cx, m.cz, m.dim, r => {
+        m.searching = false;
+        if (!r) {
+          // nothing within reach: the map goes, from the container it was found in (and from the player's hands, if
+          // they already took it - vanilla discards the item before it is ever handed over)
+          m.dead = true;
+          m.pending = false;
+          for (const [mid, [be, slot]] of [...owned]) {
+            if (key !== null && mid !== key) continue;
+            const s = be && be.slots && be.slots[slot];
+            if (s && s.mapId != null && +s.mapId === mid) be.slots[slot] = null;
+            owned.delete(mid);
+          }
+          const p = g.player;
+          for (const st of [p.inv.held, ...p.inv.slots]) {
+            if (st && st.mapId != null && (key === null || +st.mapId === key)) {
+              st.count = 0;
+              if (st === p.inv.held) p.inv.held = null;
+            }
+          }
+          return;
+        }
+        m.cx = r.x;
+        m.cz = r.z;
+        m.struct = {
+          name: r.name,
+          x: r.x,
+          y: r.y,
+          z: r.z
+        };
+        // the map was drawn around the chest while the search ran; vanilla centres it on the structure before
+        // anything is drawn, so the old picture goes (it would show the camp the map was found in, not the target)
+        m.px.fill(0);
+        m.pending = false;
+        m.dirty = true;
+        if (key !== null) owned.delete(key);
+      });
+    }
+  };
+}();
 // the map's picture on a 2D canvas (screens)
 function mapPicture(m) {
   if (!m || !m.px) return null;
@@ -642,6 +742,19 @@ Renderer.prototype.mapTex = function (g, id) {
       }
     }
     x.putImageData(im, 0, 0);
+    // an explorer map's structure marker (26.3): vanilla centres the map on the structure, so the marker goes in
+    // the middle - 8 x 8 pixels like MapRenderer's decorations, drawn on the pixel grid
+    if (m.deco && !m.pending && m.struct) {
+      const t = this.etex('map/decorations/' + m.deco),
+        img = t && this.images[t];
+      if (img) {
+        x.imageSmoothingEnabled = false;
+        x.drawImage(img, 60, 60, 8, 8);
+      } else if (!m.decoTried) {
+        m.decoTried = true; // (the texture is loading: draw again once it is in)
+        m.dirty = true;
+      }
+    }
     if (this.entityTex[k]) {
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D, this.entityTex[k]);
@@ -801,6 +914,19 @@ Game.prototype.drawMapInFrame = function (st, m, lt, env) {
         text: '已锁定',
         color: '#AAAAAA'
       });
+      // an explorer map (26.3): the name the loot table gave it, and where it points
+      if (m && m.dest) {
+        const key = m.name || st.mapName,
+          nm = key && ((self.ENTITY_DATA.extra.lang || {})[key] || key);
+        if (nm && lines[0].text === '地图') lines[0].text = nm;
+        if (m.pending) lines.push({
+          text: '正在寻找…',
+          color: '#AAAAAA'
+        });else if (m.struct) lines.push({
+          text: m.struct.name.replace(/_/g, ' ') + '  [' + m.struct.x + ', ' + m.struct.z + ']',
+          color: '#55FFFF'
+        });
+      }
     }
     return lines;
   };

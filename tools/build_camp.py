@@ -30,6 +30,7 @@ MARKER = '// ---- 26.3 Wilderness Bound（荒野行旅）：废弃营地 abandon
 STRUCT_DIR = 'data/minecraft/structure/abandoned_camp/'
 WORLDGEN = 'data/minecraft/worldgen/'
 BIOME_TAG = 'data/minecraft/tags/worldgen/biome/has_structure/'
+STRUCT_TAG = 'data/minecraft/tags/worldgen/structure/'
 LOOT_DIR = 'data/minecraft/loot_table/'
 HOR = ['north', 'east', 'south', 'west']
 
@@ -327,7 +328,14 @@ def build_templates(z, table, base_records):
 
 # ---- 世界生成 JSON / 战利品 ----------------------------------------------------------------------
 def norm_loot(x):
-    """26.3 的战利品格式：condition（单个）/ modifier（单个或数组）/ type（函数名）→ 26.2 的写法。"""
+    """26.3 的战利品格式 → 26.2 引擎认的写法。
+
+    * 条目/函数/池子上的 `condition`（单个）→ `conditions`（数组）
+    * `modifier`（单个或数组）→ `functions`
+    * 函数用 `type` 当函数名 → `function`
+    * 条件本身也用 `type` 当条件名 → `condition`（引擎的 condOk 读的是 c.condition），
+      并且递归进去：`term`（inverted）、`terms`、以及嵌套条件
+    """
     if isinstance(x, list):
         return [norm_loot(v) for v in x]
     if not isinstance(x, dict):
@@ -335,14 +343,35 @@ def norm_loot(x):
     out = {}
     for k, v in x.items():
         if k == 'condition':
-            out.setdefault('conditions', []).append(norm_loot(v))
+            out.setdefault('conditions', []).append(norm_cond(v))
+        elif k == 'conditions':
+            out['conditions'] = [norm_cond(c) for c in (v if isinstance(v, list) else [v])]
         elif k == 'modifier':
             fns = v if isinstance(v, list) else [v]
             out['functions'] = [norm_fn(f) for f in fns]
-        elif k == 'conditions':
-            out['conditions'] = [norm_loot(c) for c in (v if isinstance(v, list) else [v])]
+        elif k == 'type':
+            out[k] = v
         else:
-            out[k] = norm_loot(v) if k not in ('chance',) else v
+            out[k] = norm_loot(v) if k not in ('chance', 'rolls') else v
+    return out
+
+
+def norm_cond(c):
+    """条件对象：26.3 的 `type` 是条件名，引擎读 `condition`；嵌套的 term / terms 一起转。"""
+    if not isinstance(c, dict):
+        return c
+    out = {}
+    for k, v in c.items():
+        if k == 'type':
+            out['condition'] = v
+        elif k in ('term',):
+            out[k] = norm_cond(v)
+        elif k in ('terms',):
+            out[k] = [norm_cond(t) for t in (v if isinstance(v, list) else [v])]
+        elif k == 'condition':
+            out['condition'] = v
+        else:
+            out[k] = v
     return out
 
 
@@ -353,12 +382,16 @@ def norm_fn(f):
     for k, v in f.items():
         if k == 'type':
             continue
-        out[k] = v
+        if k == 'conditions':
+            out['conditions'] = [norm_cond(c) for c in (v if isinstance(v, list) else [v])]
+        else:
+            out[k] = v
     return out
 
 
 def build_worldgen(z):
     structure, pool, stset, tags, loot = {}, {}, {}, {}, {}
+    stags = {}
     for n in z.namelist():
         if n.startswith(WORLDGEN + 'structure/') and n.endswith('.json'):
             key = n[len(WORLDGEN + 'structure/'):-5]
@@ -377,11 +410,16 @@ def build_worldgen(z):
                 continue  # 只要营地的生物群系标签；26.3 里别的结构标签不碰
             d = json.loads(z.read(n))
             tags['has_structure/' + key] = [strip_ns(v) for v in d.get('values', [])]
+        elif n.startswith(STRUCT_TAG) and n.endswith('.json'):
+            # 结构标签（on_treasure_maps / on_mineshaft_maps / abandoned_camp ...）：探险家地图按标签找目标结构
+            key = n[len(STRUCT_TAG):-5]
+            d = json.loads(z.read(n))
+            stags[key] = [strip_ns(v) for v in d.get('values', [])]
         elif (n.startswith(LOOT_DIR + 'chests/abandoned_camp')
               or n.startswith(LOOT_DIR + 'barrels/abandoned_camp')) and n.endswith('.json'):
             key = n[len(LOOT_DIR):-5]
             loot[key] = norm_loot(json.loads(z.read(n)))
-    return structure, pool, stset, tags, loot
+    return structure, pool, stset, tags, loot, stags
 
 
 def main():
@@ -398,7 +436,7 @@ def main():
 
     templates, camp_blob, records, extra = build_templates(z, table, base_records)
     new_states = table.finish()
-    structure, pool, stset, tags, loot = build_worldgen(z)
+    structure, pool, stset, tags, loot, stags = build_worldgen(z)
 
     base = len(D['states'])
     camp = {
@@ -410,6 +448,7 @@ def main():
         'structure_set': stset,
         'template_pool': pool,
         'biome_tags': tags,
+        'structure_tags': stags,
         'loot': loot,
         'blob': base64.b64encode(camp_blob).decode('ascii'),
     }
@@ -427,6 +466,8 @@ def main():
         '  for (var k in C.structure) D.structure[k] = C.structure[k];\n'
         '  for (var k in C.structure_set) D.structure_set[k] = C.structure_set[k];\n'
         '  for (var k in C.biome_tags) D.biome_tags[k] = C.biome_tags[k];\n'
+        '  D.structure_tags = D.structure_tags || {};\n'
+        '  for (var k in C.structure_tags) D.structure_tags[k] = C.structure_tags[k];\n'
         '  for (var k in C.loot) D.loot[k] = C.loot[k];\n'
         '  self.STRUCT_CAMP_BLOB = C.blob;\n'
         '})();\n'
