@@ -62,6 +62,136 @@ const GAME_RULES = {
   command_block_output: true,
   max_command_sequence_length: 65536
 };
+// ---- 26.3/26.4: client-side post effects and number providers -----------------------------------------------------
+// Vanilla keeps post effects on the client; this browser clone has one renderer, so we keep the set on the local
+// player and, where possible, map known effects onto the existing shader pack's grade uniforms. Unknown IDs are
+// still accepted and can be listed (the server would just forward them to the client).
+const POST_EFFECTS = ['minecraft:blur', 'minecraft:creeper', 'minecraft:entity_outline', 'minecraft:invert', 'minecraft:spider'];
+const CMD_POST_EFFECTS = () => POST_EFFECTS;
+// vanilla 26.3/26.4 environment attributes (service-side sources: dimension / biome / timeline / weather)
+const CMD_ENV_ATTRS = () => ['minecraft:visual/fog_color', 'minecraft:visual/fog_start_distance', 'minecraft:visual/fog_end_distance', 'minecraft:visual/sky_color', 'minecraft:visual/cloud_height', 'minecraft:visual/sky_light_factor', 'minecraft:visual/ambient_particles', 'minecraft:audio/music_volume', 'minecraft:gameplay/sky_light_level', 'minecraft:gameplay/can_start_raid', 'minecraft:gameplay/natural_mob_spawns', 'minecraft:gameplay/creature_world_gen_spawn_probability', 'minecraft:gameplay/straw_bed_rule'];
+
+// A small evaluator for SNBT-shaped number providers. Supports the common 26.3 types plus arithmetic; there is no
+// full number_provider registry in this clone, so IDs other than the built-in constants are treated as unknown.
+function cmdNumberProvider(p, ctx, floatMode) {
+  if (typeof p === 'number') return p;
+  if (!p || typeof p !== 'object') cmdFail('无效的数值提供器：' + p);
+  const t = stripNs(p.type || p.id || p.provider || 'constant');
+  const num = (v, d = 0) => {
+    const n = Number(v === undefined ? d : v);
+    if (!isFinite(n)) cmdFail('无效的提供器数值：' + v);
+    return n;
+  };
+  const child = v => cmdNumberProvider(v, ctx, floatMode);
+  const rand = () => ctx.g && ctx.g.world && ctx.g.world.seed !== undefined ? Math.random() : Math.random();
+  switch (t) {
+    case 'constant': return num(p.value);
+    case 'uniform': {
+      const lo = num(p.min_inclusive !== undefined ? p.min_inclusive : p.min),
+        hi = num(p.max_inclusive !== undefined ? p.max_inclusive : p.max_exclusive);
+      return lo + rand() * (hi - lo);
+    }
+    case 'binomial': return num(p.n) >= 0 && num(p.p) >= 0 ? Array.from({ length: Math.min(10000, num(p.n)) }, () => rand() < num(p.p) ? 1 : 0).reduce((a, b) => a + b, 0) : 0;
+    case 'abs': return Math.abs(child(p.input !== undefined ? p.input : p.value));
+    case 'negate': return -child(p.input !== undefined ? p.input : p.value);
+    case 'add': return (p.values || p.arguments || []).map(child).reduce((a, b) => a + b, 0);
+    case 'sub': return num(p.minuend !== undefined ? p.minuend : (p.values || [])[0]) - num(p.subtrahend !== undefined ? p.subtrahend : (p.values || [])[1]);
+    case 'mul': return (p.values || p.arguments || []).map(child).reduce((a, b) => a * b, 1);
+    case 'div': {
+      const a = child(p.argument1 !== undefined ? p.argument1 : (p.values || [])[0]),
+        b = child(p.argument2 !== undefined ? p.argument2 : (p.values || [])[1]);
+      if (!b) cmdFail('数值提供器除以零');
+      return a / b;
+    }
+    case 'mod': {
+      const a = child(p.argument1 !== undefined ? p.argument1 : (p.values || [])[0]),
+        b = child(p.argument2 !== undefined ? p.argument2 : (p.values || [])[1]);
+      if (!b) cmdFail('数值提供器除以零');
+      return a % b;
+    }
+    case 'min': return Math.min(...(p.values || p.arguments || []).map(child));
+    case 'max': return Math.max(...(p.values || p.arguments || []).map(child));
+    case 'avg': {
+      const v = (p.values || p.arguments || []).map(child);
+      return v.reduce((a, b) => a + b, 0) / (v.length || 1);
+    }
+    case 'pow': return Math.pow(child(p.base !== undefined ? p.base : (p.values || [])[0]), child(p.exponent !== undefined ? p.exponent : (p.values || [])[1]));
+    case 'floor': return Math.floor(child(p.input !== undefined ? p.input : p.value));
+    case 'ceil': return Math.ceil(child(p.input !== undefined ? p.input : p.value));
+    case 'round': return Math.round(child(p.input !== undefined ? p.input : p.value));
+    case 'truncate': case 'from_float': return Math.trunc(child(p.input !== undefined ? p.input : p.value));
+    case 'sqrt': return Math.sqrt(child(p.input !== undefined ? p.input : p.value));
+    case 'sin': return Math.sin(child(p.input !== undefined ? p.input : p.value));
+    case 'cos': return Math.cos(child(p.input !== undefined ? p.input : p.value));
+    case 'from_int': return child(p.input !== undefined ? p.input : p.value);
+    case 'clamped': return clamp(child(p.source), num(p.min_inclusive, -Infinity), num(p.max_inclusive, Infinity));
+    case 'weighted_list': {
+      const entries = p.distribution || p.entries || [],
+        tot = entries.reduce((a, e) => a + num(e.weight, 1), 0),
+        x = rand() * tot;
+      for (const e of entries) {
+        const w = num(e.weight, 1);
+        if ((x -= w) < 0) return child(e.data);
+      }
+      return entries.length ? child(entries[entries.length - 1].data) : 0;
+    }
+    case 'environment_attribute': {
+      const v = cmdEnvAttribute(ctx.g, stripNs(p.attribute || p.name || p.id || ''), ctx.pos);
+      return typeof v === 'number' ? v : 0;
+    }
+    case 'storage': case 'score': return num(p.fallback, 0);
+    default:
+      // registry id? only numeric literals and a raw JSON number are useful here
+      if (typeof p === 'string' && /^-?\d+(?:\.\d+)?$/.test(p)) return Number(p);
+      cmdFail('不支持的数值提供器：' + t);
+  }
+}
+
+// Resolve an environment attribute at a column (dimensions, biome, then the fixed overrides this clone supports).
+// The full vanilla attribute graph (timelines/weather) is not in this build, so numeric ones fall back to a local
+// approximation and complex ones report the nearest available value.
+function cmdEnvAttribute(g, name, pos) {
+  const n = stripNs(name).toLowerCase(),
+    x = Math.floor(pos ? pos[0] : g.player.pos[0]),
+    z = Math.floor(pos ? pos[2] : g.player.pos[2]);
+  // (vbiomeAt is enough - the gen pool is not needed for a column lookup, and requiring it made every
+  // /environmentattribute fall through to the dimension defaults)
+  const vb = g && typeof g.vbiomeAt === 'function' ? g.vbiomeAt(x, z) : null,
+    at = vb && vb.def && vb.def.attributes || {},
+    eff = vb && vb.def && vb.def.effects || {};
+  const raw = at['minecraft:' + n];
+  const val = raw && typeof raw === 'object' && !Array.isArray(raw) && 'argument' in raw ? raw.argument : raw;
+  // 生物群系的 effects（水色/草色/雾色等）不是 attributes，单独按 effects 的短名取
+  const effKey = n.includes('/') ? n.split('/').pop() : n;
+  if (val === undefined && eff[effKey] !== undefined) return eff[effKey];
+  // dimension-wide local approximations (vanilla service-side would read the dimension type's attribute map)
+  const dim = g && g.dim || 'overworld';
+  const fallback = {
+    'visual/cloud_height': 192.33,
+    'visual/fog_color': '#c0d8ff',
+    'visual/sky_color': '#78a7ff',
+    'visual/water_fog_color': '#050533',
+    'visual/fog_start_distance': 0,
+    'visual/fog_end_distance': 1024,
+    'visual/sky_fog_end_distance': 512,
+    'visual/cloud_fog_end_distance': 2048,
+    'visual/water_fog_start_distance': -8,
+    'visual/water_fog_end_distance': 96,
+    'visual/sky_light_factor': 1,
+    'audio/music_volume': 1,
+    'gameplay/sky_light_level': 15,
+    'gameplay/creature_world_gen_spawn_probability': 0.1,
+    'gameplay/straw_bed_rule': {},
+    'gameplay/natural_mob_spawns': {},
+    'visual/ambient_particles': []
+  };
+  if (val !== undefined) return val;
+  if (fallback[n] !== undefined) return fallback[n];
+  if (n === 'gameplay/can_start_raid') return dim !== 'end';
+  if (n === 'gameplay/water_evaporates') return dim === 'nether';
+  cmdFail('未知的环境属性：' + n);
+}
+
 const RULE_ALIAS = {
   doDaylightCycle: 'advance_time',
   doWeatherCycle: 'advance_weather',
@@ -1046,6 +1176,138 @@ const CMD_RUN = {
     if (!isFinite(lo) || !isFinite(hi) || hi < lo) cmdFail('无效的范围');
     const v = randInt(lo, hi);
     if (a[0] === 'roll') this.ui.message(`${this.playerName || '玩家'} 掷出了 ${v}（从 ${lo} 到 ${hi}）`);else ctx.say('随机数：' + v, '#FFFFFF', true);
+  },
+  posteffect(ctx, a) {
+    const op = a[0];
+    if (!['add', 'clear', 'list', 'remove'].includes(op)) cmdFail('用法：/posteffect add|clear|list|remove <目标> [后处理效果]');
+    let ts = needPlayers(cmdTargets(ctx, a[1]));
+    // /list takes a single target, like vanilla
+    if (op === 'list') ts = ts.slice(0, 1);
+    const name = t => cmdName(this, t);
+    const fx = t => t.postEffects || (t.postEffects = new Set());
+    // The one renderer draws for the local player, so only the local player's effects can actually be applied.
+    const apply = t => {
+      if (t !== this.player) return;
+      const r = this.renderer;
+      if (!r || !r.fx) return;
+      const has = s => fx(t).has(s);
+      if (r.fx.postEffectK === undefined) r.fx.postEffectK = 0.12;
+      r.fx.bloomKOverride = has('minecraft:blur') || has('minecraft:spider') ? 0.35 : r.fx.postEffectK;
+      // creeper / invert / entity_outline are visual only: keep them in the set for /list and future shader passes.
+    };
+    if (op === 'add') {
+      const id = stripNs(a[2] || '').replace(/^minecraft:/, '');
+      if (!id) cmdFail('缺少后处理效果');
+      const full = id.includes(':') ? id : 'minecraft:' + id;
+      let n = 0;
+      for (const t of ts) {
+        const s = fx(t);
+        if (!s.has(full)) {
+          s.add(full);
+          n++;
+        }
+      }
+      for (const t of ts) apply(t);
+      if (!n) cmdFail('玩家已有此效果');
+      ctx.say(`已为 ${ts.length === 1 ? name(ts[0]) : ts.length + ' 个玩家'} 添加后处理效果 ${full}`);
+      return;
+    }
+    if (op === 'remove') {
+      const full = a[2] && (a[2].includes(':') ? stripNs(a[2]) : 'minecraft:' + stripNs(a[2]));
+      if (!full) cmdFail('缺少后处理效果');
+      let n = 0;
+      for (const t of ts) if (fx(t).delete(full)) n++;
+      for (const t of ts) apply(t);
+      if (!n) cmdFail('玩家没有此效果');
+      ctx.say(`已从 ${ts.length === 1 ? name(ts[0]) : n + ' 个玩家'} 移除后处理效果 ${full}`);
+      return;
+    }
+    if (op === 'clear') {
+      let n = 0;
+      for (const t of ts) if (fx(t).size) {
+        fx(t).clear();
+        n++;
+      }
+      for (const t of ts) apply(t);
+      if (!n) cmdFail('玩家没有任何后处理效果');
+      ctx.say(`已清除 ${ts.length === 1 ? name(ts[0]) : n + ' 个玩家'} 的所有后处理效果`);
+      return;
+    }
+    // list
+    const s = fx(ts[0]),
+      all = [...s];
+    ctx.say(all.length ? `${name(ts[0])} 的后处理效果（${all.length}）：${all.join(', ')}` : `${name(ts[0])} 没有后处理效果`, '#FFFFFF', true);
+  },
+  environmentattribute(ctx, a) {
+    const attr = stripNs(a[0] || '');
+    if (!attr) cmdFail('用法：/environmentattribute <属性> get [<pos>]');
+    if (a[1] !== 'get') cmdFail('用法：/environmentattribute <属性> get [<pos>]');
+    let pos = ctx.pos;
+    if (a[2] !== undefined) {
+      if ([a[2], a[3], a[4]].some(w => w === undefined)) cmdFail('坐标不完整（需要 x y z）');
+      pos = cmdPos(ctx, a[2], a[3], a[4]);
+    }
+    const v = cmdEnvAttribute(this, attr, pos);
+    ctx.say(`${attr} = ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`, '#FFFFFF', true);
+  },
+  compute(ctx, a) {
+    // wiki 26.3: /compute <context> <source>, where the source is integer|float <provider> [scale]
+    let mode = a[0],
+      i = 1,
+      intMode = true;
+    if (mode === 'integer' || mode === 'float') {
+      intMode = mode === 'integer';
+      mode = 'default';
+      i = 0;
+    }
+    if (!['default', 'block', 'entity'].includes(mode)) cmdFail('用法：/compute default|block|entity <integer|float> <provider> [scale]');
+    let pos = ctx.pos;
+    if (mode === 'block') {
+      if ([a[i], a[i + 1], a[i + 2]].some(w => w === undefined)) cmdFail('坐标不完整（需要 x y z）');
+      pos = cmdBlockPos(ctx, a[i], a[i + 1], a[i + 2]);
+      i += 3;
+    } else if (mode === 'entity') {
+      const t = needTargets(cmdTargets(ctx, a[i]))[0];
+      pos = [...t.pos];
+      i++;
+    }
+    if (a[i] === 'integer' || a[i] === 'float') {
+      intMode = a[i] === 'integer';
+      i++;
+    }
+    const raw = a.slice(i).join(' ').replace(/^'|'$/g, '');
+    if (!raw) cmdFail('缺少数值提供器');
+    let provider;
+    const txt = raw.trim();
+    if (/^-?\d+(?:\.\d+)?$/.test(txt)) provider = Number(txt);
+    else {
+      // SNBT / JSON：`{type:"minecraft:constant",value:7}` 或 `{ "type": "minecraft:constant" }`。
+      // 命令分词把空格吃掉/拆开了，这里先把没有引号的键名补上，再试 JSON；失败再试无花括号的 `type:constant,value:7`
+      const fix = s => s.replace(/([{,]\s*)([A-Za-z_][\w./-]*)\s*:/g, '$1"$2":');
+      try {
+        provider = JSON.parse(fix(txt));
+      } catch (e1) {
+        const inner = txt.replace(/^\{|\}$/g, '');
+        try {
+          provider = JSON.parse(fix('{' + inner + '}'));
+        } catch (e2) {
+          // 最后一种：`constant 7` / `constant value:7`
+          const m1 = /^([a-z_][\w]*)\s+(-?\d+(?:\.\d+)?)$/.exec(txt);
+          if (m1) provider = { type: m1[1], value: Number(m1[2]) };
+          else cmdFail('无效的数值提供器：' + txt);
+        }
+      }
+    }
+    const ctxLoot = { g: this, pos };
+    let v = cmdNumberProvider(provider, ctxLoot, !intMode);
+    if (!isFinite(v)) cmdFail('数值提供器求值失败');
+    if (a[i + 1] !== undefined && !intMode) {
+      const scale = parseFloat(a[i + 1]);
+      if (!isFinite(scale)) cmdFail('无效的缩放倍率：' + a[i + 1]);
+      v *= scale;
+    }
+    const out = intMode ? Math.trunc(v) : Math.floor(v);
+    ctx.say('计算结果：' + out, '#FFFFFF', true);
   }
 };
 CMD_RUN.teleport = CMD_RUN.tp;

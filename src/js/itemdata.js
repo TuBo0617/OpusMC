@@ -8278,3 +8278,10 @@ self.ITEM_DATA = [{
   ];
   for (var i = 0; i < add.length; i++) I.push(add[i]);
 })();
+
+
+// ---- 26.4: 音乐唱片 Flurry（tools/import_wiki_gap.py）
+;(function () {
+  var I = self.ITEM_DATA || (self.ITEM_DATA = []);
+  I.push({"key":"music_disc_flurry","stack":1,"tab":"tools_and_utilities","id":3514,"cn":"音乐唱片 Flurry","tex":"i_music_disc_flurry","rar":"rare"});
+})();

@@ -30248,3 +30248,17 @@ window.ENTITY_DATA = {
   };
   for (var k in add) L[k] = add[k];
 })();
+
+
+// ---- 26.4: Flurry 唱片曲目（tools/import_wiki_gap.py）
+;(function () {
+  var E = window.ENTITY_DATA;
+  if (!E || !E.extra || !E.extra.jukebox_song) return;
+  E.extra.jukebox_song.flurry = {
+    comparator_output: 7,
+    length_in_seconds: 154,
+    sound_event: "minecraft:music_disc.flurry",
+    description: "Flurry"
+  };
+  E.extra.lang["jukebox_song.minecraft.flurry"] = "Flurry";
+})();

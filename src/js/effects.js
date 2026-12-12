@@ -643,3 +643,7 @@ function potionLines(stack, lines) {
     });
   }
 }
+
+// ---- 26.4: 冰冻药水（tools/import_wiki_gap.py）
+POTIONS.freezing = [["freezing", 300, 0]];
+POTIONS.long_freezing = [["freezing", 720, 0]];

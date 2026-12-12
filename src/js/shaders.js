@@ -1422,6 +1422,12 @@ class ShaderPack {
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, this.matTex);
     gl.activeTexture(gl.TEXTURE0);
+    // /posteffect: the built-in shader pack has no post-effect registry; remember the requested effects so the
+    // grade pass can tint the image. This is the minimal local representation of the client-side effect set.
+    r.myPost = function () {
+      const p = this.game && this.game.player;
+      return p && p.postEffects ? [...p.postEffects] : [];
+    };
     r.fxOn = true;
   }
   setSky(P) {
@@ -1911,7 +1917,12 @@ class ShaderPack {
     this.pass(this.pGrade, ldr, (bind, P) => {
       bind('u_src', lin.tex);
       bind('u_bloom', bloom);
-      gl.uniform1f(P.u.u_bloomK, 0.12);
+      // /posteffect: tint the grade pass for the local player's active post effects (see cmdrun.js).
+      const fx = typeof this.r.myPost === 'function' ? this.r.myPost() : [];
+      let bk = 0.12;
+      if (fx.some(s => /blur|spider/.test(s))) bk = 0.35;
+      if (fx.some(s => /creeper/.test(s))) bk = 0.02;
+      gl.uniform1f(P.u.u_bloomK, bk);
     });
     let out = ldr;
     if (this.taa) {

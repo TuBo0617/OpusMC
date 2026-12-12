@@ -2988,7 +2988,10 @@ const WG = {};
         IC = pal.icicle,
         PACK = pal.packed_ice,
         ICE = pal.ice,
-        SNOW = pal.snow;
+        SNOW = pal.snow,
+        // 26.4 的冰晶（ice_crystal） : 6 个朝向状态，facing=up 的 meta 是 3（按 states 表顺序）
+        CRY = pal.ice_crystal,
+        CRY_UP = CRY === undefined ? undefined : 3;
       const idx = this.biomeIdx.get('ice_caves'),
         biomes = this._qb,
         meta = this._meta;
@@ -3035,10 +3038,15 @@ const WG = {};
               put(lx, runTop - k, lz, IC, th);
             }
           }
-          // 洞穴地面：浮冰 / 冰，偶尔一层雪
+          // 洞穴地面：浮冰 / 冰，偶尔一层雪；26.4 的 ice_crystals 地物在地上长冰晶（发光 4 级）
           if (yBot - 1 >= 0 && under(yBot + minY) && biomeAt(lx, yBot, lz) === idx && rnd() < 0.35) {
             put(lx, yBot - 1, lz, rnd() < 0.6 ? PACK : ICE, 0);
             if (SNOW !== undefined && rnd() < 0.25) put(lx, yBot, lz, SNOW, 0);
+          }
+          if (CRY_UP !== undefined && yBot >= 0 && yBot < H && under(yBot + minY) && biomeAt(lx, yBot, lz) === idx
+              && rnd() < 0.06 && blocks[yBot << 8 | lz << 4 | lx] === 0) {
+            // 冰晶长在洞穴地面的空气里（facing=up，靠下方浮冰支撑）
+            put(lx, yBot, lz, CRY, CRY_UP);
           }
           runTop = -1;
         }

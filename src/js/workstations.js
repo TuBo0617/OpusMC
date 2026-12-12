@@ -964,3 +964,7 @@ Game.prototype.openWorkstation = function (b, x, y, z) {
   sc.blockId = this.world.getBlock(x, y, z);
   this.ui.open(sc);
 };
+
+// ---- 26.4: 冰冻药水酿造（tools/import_wiki_gap.py）
+BREW_MIXES.push(['awkward', 'ice_ball', 'freezing']);
+BREW_MIXES.push(['freezing', 'redstone', 'long_freezing']);
