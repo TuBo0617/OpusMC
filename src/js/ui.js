@@ -1937,6 +1937,17 @@ class ContainerScreen {
     if (this.repeatRecipe && (ev.code === 'KeyR' || ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       if (this.repeatRecipe()) return true;
     }
+    // 26.4 的辅助功能：键盘导航能切换创造模式物品栏的创造标签页、开关配方书
+    // （原版是把这些按钮也纳入 Tab 焦点；这里的 Tab 已经用来切槽组，所以用 Ctrl+Tab 切标签页、
+    //   B 开关配方书，两个都念出来）
+    if (this.kbTabs && (ev.code === 'Tab' || ev.key === 'Tab') && (ev.ctrlKey || ev.metaKey)) {
+      this.kbTabs(ev.shiftKey ? -1 : 1);
+      return true;
+    }
+    if (this.recipeBookKey && (ev.code === 'KeyB' || ev.key === 'b' || ev.key === 'B') && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !this.searching) {
+      this.recipeBookKey();
+      return true;
+    }
     if (this.kbKey(ui, ev)) return true;
     const acts = bindingsFor(this.game, ev.code);
     if (acts.includes('inventory')) return false; // (closes the screen first, as vanilla: main.js)
@@ -2415,6 +2426,22 @@ class CraftingScreen extends ContainerScreen {
     this.drawGhost(ui);
     this.drawSlots(ui);
   }
+  // 26.4 的辅助功能：键盘开关配方书（原版是 Tab 到那个按钮再按 Enter；这里 Tab 用于切槽组，改用 B）
+  recipeBookKey() {
+    if (this.peek) {
+      this.peek = false;
+      Sound.click();
+      return;
+    }
+    this.game.settings.recipeBook = !this.bookOpen;
+    this.game.saveSettings();
+    this.layout();
+    Sound.init();
+    try {
+      Sound.click();
+    } catch (e) {}
+    if (typeof Narrator !== 'undefined') Narrator.speak('配方书：' + (this.bookOpen ? '开' : '关'));
+  }
   mouseDown(ui, mx, my, button, shift) {
     const b = this.bookBtn;
     if (ui.hit({
@@ -2774,6 +2801,18 @@ class CreativeScreen extends ContainerScreen {
       name: '生存模式物品栏',
       inv: true
     }, ...CREATIVE_TABS.slice(10)];
+  }
+  // 26.4 的辅助功能：Ctrl+Tab / Ctrl+Shift+Tab 切换创造标签页（Tab 本身已经用来切槽组了），并把标签名念出来
+  kbTabs(dir) {
+    const n = this.tabs().length;
+    if (!n) return;
+    this.setTab(((this.tab + dir) % n + n) % n);
+    Sound.init();
+    try {
+      Sound.click();
+    } catch (e) {}
+    const t = this.tabs()[this.tab];
+    if (typeof Narrator !== 'undefined') Narrator.speak('创造标签页：' + (t.name || '') + '（' + (this.tab + 1) + '/' + n + '）');
   }
   setTab(t) {
     this.tab = t;
