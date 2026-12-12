@@ -21,9 +21,9 @@ const NewsBoard = {
   autoId: '',
   // 内置公告：这个分支没有账号体系和房间服务，公告板拿不到 /api/news，不塞一条就永远是空的
   local: [{
-    id: 'v26.4-1',
+    id: 'v26.4-1b',
     title: '26.4Version1：Deep Freeze 与 Wilderness Bound',
-    at: Date.parse('2026-12-10T22:00:00+08:00'),
+    at: Date.parse('2026-12-12T18:20:00+08:00'),
     body: '本次更新同步到 Minecraft 26.4 与 26.3。\n' +
       '\n【26.4 Deep Freeze】\n' +
       '· 冰洞群系：海底深处生成，方解石与浮冰的横向条纹、天花板冰锥（含贴天花板的底座）、地面冰晶、冰裂隙\n' +
@@ -52,6 +52,11 @@ const NewsBoard = {
     } catch (e) {}
     // 本地公告总要有一条（服务端公告会排在它前面）
     if (!this.list) this.list = [];
+    // 同一标题的本地公告只留最新一版：改了正文但标题（版本号）没变时，浏览器里存的旧版本要换掉，
+    // 否则老玩家看到的还是旧内容
+    const titles = new Set(this.local.map(n => n.title));
+    const ids = new Set(this.local.map(n => n.id));
+    this.list = this.list.filter(n => !n || !titles.has(n.title) || ids.has(n.id));
     for (const it of this.local) if (!this.list.some(n => n && n.id === it.id)) this.list.unshift(it);
   },
   isSuper() {
