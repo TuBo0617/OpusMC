@@ -8258,7 +8258,6 @@ self.ITEM_DATA = [{
   var I = self.ITEM_DATA || (self.ITEM_DATA = []);
   I.push({"key":"chiseled_soulshale","stack":64,"tab":"building_blocks"});
 })();
-
 // ---- 26.3 Wilderness Bound：探险家地图（tools/build_map_items.py）
 ;(function () {
   var I = self.ITEM_DATA || (self.ITEM_DATA = []);
@@ -8270,7 +8269,12 @@ self.ITEM_DATA = [{
   {"key":"desert_pyramid_map","stack":1,"tab":"tools_and_utilities","id":3079,"cn":"沙漠神殿地图","tex":"i_desert_pyramid_map","rar":"uncommon"},
   {"key":"jungle_pyramid_map","stack":1,"tab":"tools_and_utilities","id":3080,"cn":"丛林神庙地图","tex":"i_jungle_pyramid_map","rar":"uncommon"},
   {"key":"warm_ocean_ruins_map","stack":1,"tab":"tools_and_utilities","id":3081,"cn":"暖水海洋废墟地图","tex":"i_warm_ocean_ruins_map","rar":"uncommon"},
-  {"key":"woodland_mansion_map","stack":1,"tab":"tools_and_utilities","id":3082,"cn":"林地府邸地图","tex":"i_woodland_mansion_map","rar":"uncommon"}
+  {"key":"woodland_mansion_map","stack":1,"tab":"tools_and_utilities","id":3082,"cn":"林地府邸地图","tex":"i_woodland_mansion_map","rar":"uncommon"},
+  {"key":"desert_village_map","stack":1,"tab":"tools_and_utilities","id":3083,"cn":"沙漠村庄地图","tex":"i_desert_village_map","rar":"uncommon"},
+  {"key":"plains_village_map","stack":1,"tab":"tools_and_utilities","id":3084,"cn":"平原村庄地图","tex":"i_plains_village_map","rar":"uncommon"},
+  {"key":"savanna_village_map","stack":1,"tab":"tools_and_utilities","id":3085,"cn":"热带草原村庄地图","tex":"i_savanna_village_map","rar":"uncommon"},
+  {"key":"snowy_village_map","stack":1,"tab":"tools_and_utilities","id":3086,"cn":"雪原村庄地图","tex":"i_snowy_village_map","rar":"uncommon"},
+  {"key":"taiga_village_map","stack":1,"tab":"tools_and_utilities","id":3087,"cn":"针叶林村庄地图","tex":"i_taiga_village_map","rar":"uncommon"}
   ];
   for (var i = 0; i < add.length; i++) I.push(add[i]);
 })();

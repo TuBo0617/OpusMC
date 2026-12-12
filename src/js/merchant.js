@@ -54,7 +54,14 @@ const E = 'emerald';
 const TRADES = {
   armorer: [[T_('coal', 15, E, 1, 16, 2), T_(E, 5, 'iron_leggings', 1, 12, 1), T_(E, 9, 'iron_chestplate', 1, 12, 1), T_(E, 5, 'iron_helmet', 1, 12, 1), T_(E, 4, 'iron_boots', 1, 12, 1)], [T_('iron_ingot', 4, E, 1, 12, 10), T_(E, 36, 'bell', 1, 12, 5)], [T_('lava_bucket', 1, E, 1, 12, 20), T_('diamond', 1, E, 1, 12, 20)], [T_(E, 19, 'diamond_leggings', 1, 3, 15), T_(E, 13, 'diamond_boots', 1, 3, 15)], [T_(E, 13, 'diamond_helmet', 1, 3, 30), T_(E, 21, 'diamond_chestplate', 1, 3, 30)]],
   butcher: [[T_('chicken', 14, E, 1, 16, 2), T_('porkchop', 7, E, 1, 16, 2)], [T_('coal', 15, E, 1, 16, 2), T_(E, 1, 'cooked_porkchop', 5, 16, 5), T_(E, 1, 'cooked_chicken', 8, 16, 5)], [T_('mutton', 7, E, 1, 16, 20), T_('beef', 10, E, 1, 16, 20)], [T_('coal', 15, E, 1, 12, 30)], [T_('sweet_berry_bush', 10, E, 1, 12, 30)]],
-  cartographer: [[T_('paper', 24, E, 1, 16, 2)], [T_('glass_pane', 11, E, 1, 16, 10)], [T_('paper', 24, E, 1, 12, 20)], [T_(E, 7, 'white_carpet', 1, 12, 15)], [T_(E, 8, 'book', 1, 12, 30)]],
+  cartographer: [[T_('paper', 24, E, 1, 16, 2)], [T_('glass_pane', 11, E, 1, 16, 10),
+    // 26.3 的村庄地图（官方 cartographer/2/emerald_and_compass_village_*_map.json）：8 绿宝石 + 1 个指南针，
+    // 给一张指向该群系村庄的地图。地图的搜索由 Loot 的 exploration_map 在成交时做（同箱子里的探险家地图）
+    T_(E, 8, 'plains_village_map', 1, 12, 5, 'compass', 1),
+    T_(E, 8, 'desert_village_map', 1, 12, 5, 'compass', 1),
+    T_(E, 8, 'savanna_village_map', 1, 12, 5, 'compass', 1),
+    T_(E, 8, 'snowy_village_map', 1, 12, 5, 'compass', 1),
+    T_(E, 8, 'taiga_village_map', 1, 12, 5, 'compass', 1)], [T_('paper', 24, E, 1, 12, 20)], [T_(E, 7, 'white_carpet', 1, 12, 15)], [T_(E, 8, 'book', 1, 12, 30)]],
   cleric: [[T_('rotten_flesh', 32, E, 1, 16, 2), T_(E, 1, 'redstone', 2, 12, 1)], [T_('gold_ingot', 3, E, 1, 12, 10), T_(E, 1, 'lapis_lazuli', 1, 12, 5)], [T_(E, 4, 'glowstone', 1, 12, 10)], [T_('glass_bottle', 9, E, 1, 12, 30), T_(E, 5, 'ender_pearl', 1, 12, 15)], [T_('nether_wart', 22, E, 1, 12, 30)]],
   farmer: [[T_('wheat', 20, E, 1, 16, 2), T_('potato', 26, E, 1, 16, 2), T_('carrot', 22, E, 1, 16, 2), T_('beetroot', 15, E, 1, 16, 2), T_(E, 1, 'bread', 6, 16, 1)], [T_('pumpkin', 6, E, 1, 12, 10), T_(E, 1, 'pumpkin_pie', 4, 12, 5), T_(E, 1, 'apple', 4, 16, 5)], [T_(E, 1, 'cookie', 18, 12, 10), T_('melon', 4, E, 1, 12, 20)], [T_(E, 1, 'pumpkin_pie', 4, 12, 15)], [T_(E, 3, 'golden_apple', 1, 12, 30)]],
   fisherman: [[T_('string', 20, E, 1, 16, 2), T_('coal', 10, E, 1, 16, 2), T_(E, 1, 'cooked_cod', 6, 16, 1, 'cod', 6)], [T_('cod', 15, E, 1, 16, 10), T_(E, 1, 'cooked_salmon', 6, 16, 5, 'salmon', 6), T_(E, 2, 'campfire', 1, 12, 5)], [T_('salmon', 13, E, 1, 16, 20)], [T_('cod', 15, E, 1, 12, 30)], [T_('salmon', 13, E, 1, 12, 30)]],
@@ -185,6 +192,24 @@ class MerchantScreen extends ContainerScreen {
   update() {
     const o = this.offer();
     this.out = o && o.used < o.uses && this.matches(this.pay[0], o.a, o.an) && (!o.b || this.matches(this.pay[1], o.b, o.bn)) ? makeStack(o.r, o.rn) : null;
+    // 26.3 的村庄地图：成交的东西是一张指向村庄的地图。Loot 那边按结构标签找目标（和箱子里的探险家地图
+    // 走同一条路），这里给它补上目的地；地图的中心先落在玩家身上，搜索回来后移过去
+    if (this.out && /_village_map$/.test(o.r) && this.out.mapId == null) {
+      const dest = {
+        plains_village_map: 'on_plains_village_maps',
+        desert_village_map: 'on_desert_village_maps',
+        savanna_village_map: 'on_savanna_village_maps',
+        snowy_village_map: 'on_snowy_village_maps',
+        taiga_village_map: 'on_taiga_village_maps'
+      }[o.r];
+      if (dest && typeof Loot !== 'undefined') {
+        const p = this.game.player;
+        this.out.mapDest = [dest];
+        this.out.mapDeco = o.r.replace('_map', '');
+        this.out.mapName = 'filled_map.' + o.r.replace('_village_map', '_village');
+        Loot.makeExplorerMap(this.out, this.game, Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2]));
+      }
+    }
   }
   // choosing an offer moves its costs from the inventory into the payment slots (like vanilla)
   pick(i) {

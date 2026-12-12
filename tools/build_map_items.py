@@ -27,6 +27,11 @@ ITEMS = [
     ('jungle_pyramid_map', '丛林神庙地图'),
     ('warm_ocean_ruins_map', '暖水海洋废墟地图'),
     ('woodland_mansion_map', '林地府邸地图'),
+    ('desert_village_map', '沙漠村庄地图'),
+    ('plains_village_map', '平原村庄地图'),
+    ('savanna_village_map', '热带草原村庄地图'),
+    ('snowy_village_map', '雪原村庄地图'),
+    ('taiga_village_map', '针叶林村庄地图'),
 ]
 FIRST_ID = 3075
 

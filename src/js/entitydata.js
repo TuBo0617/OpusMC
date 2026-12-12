@@ -30239,7 +30239,12 @@ window.ENTITY_DATA = {
     "filled_map.desert_pyramid": "沙漠神殿地图",
     "filled_map.jungle_temple": "丛林神庙地图",
     "filled_map.ocean_ruin_warm": "暖水海洋废墟地图",
-    "filled_map.woodland_mansion": "林地府邸地图"
+    "filled_map.woodland_mansion": "林地府邸地图",
+    "filled_map.village_desert": "沙漠村庄地图",
+    "filled_map.village_plains": "平原村庄地图",
+    "filled_map.village_savanna": "热带草原村庄地图",
+    "filled_map.village_snowy": "雪原村庄地图",
+    "filled_map.village_taiga": "针叶林村庄地图"
   };
   for (var k in add) L[k] = add[k];
 })();

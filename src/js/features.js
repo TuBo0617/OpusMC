@@ -606,6 +606,24 @@ const Features = (() => {
           const s = blockSet(p.block);
           return (r, id) => s.has(id) && r.nextFloat() < p.probability;
         }
+      // 26.4 的冰洞矿脉用组合谓词：all_of / any_of 套 tag_match 与 height_match
+      case 'all_of':
+        {
+          const fs = p.rules.map(ruleTest);
+          return (r, id, y) => fs.every(f => f(r, id, y));
+        }
+      case 'any_of':
+        {
+          const fs = p.rules.map(ruleTest);
+          return (r, id, y) => fs.some(f => f(r, id, y));
+        }
+      case 'not':
+        {
+          const f = ruleTest(p.rule);
+          return (r, id, y) => !f(r, id, y);
+        }
+      case 'height_match':
+        return (r, id, y) => y !== undefined && y >= p.min_inclusive && y <= p.max_inclusive;
     }
     throw new Error('rule test ' + t);
   }
@@ -1253,7 +1271,8 @@ const Features = (() => {
             if (!R.canWrite(ac, ae, ag)) continue;
             const cur = R.id(ac, ae, ag);
             for (const [test, st] of targets) {
-              if (!test(r, cur)) continue;
+              // (the height is passed too: 26.4's ice cave ores combine tag_match with height_match)
+              if (!test(r, cur, ae)) continue;
               if (!(discard <= 0 || discard < 1 && r.nextFloat() >= discard)) {
                 if (adjacentAir(R, ac, ae, ag)) continue;
               }

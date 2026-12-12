@@ -1922,17 +1922,23 @@ class Game {
     if (nm !== m) w.setBlock(x, y, z, id, nm);
   }
   // SpeleothemBlock.calculateSpeleothemThickness: a tip at the free end (merged with one pointing back at it), then
-  // frustum, middle ... base at the block it grows from
+  // frustum, middle ... base at the block it grows from.
+  // A tip merges in BOTH directions: vanilla checks the block above and the block below for a speleothem whose
+  // vertical_direction faces back at this one, and both become tip_merge (the pair reads as one continuous
+  // stalactite + stalagmite column). Only the downward side used to be looked at.
   dripThickness(x, y, z, down, merge, id = BID.pointed_dripstone) {
     const w = this.world,
       dy = down ? -1 : 1,
-      want = down ? 'down' : 'up';
+      want = down ? 'down' : 'up',
+      other = down ? 'up' : 'down';
     const dir = yy => w.getBlock(x, yy, z) === id ? Features.propOf(id, w.getMeta(x, yy, z), 'vertical_direction') : null;
     const front = dir(y + dy);
     if (front && front !== want) return !merge && Features.propOf(id, w.getMeta(x, y + dy, z), 'thickness') !== 'tip_merge' ? 'tip' : 'tip_merge';
     if (front !== want) return 'tip';
     const ft = Features.propOf(id, w.getMeta(x, y + dy, z), 'thickness');
     if (ft === 'tip' || ft === 'tip_merge') return 'frustum';
+    // the tip_merge pair: a speleothem pointing back at this one on the other side
+    if (dir(y - dy) === other) return 'tip_merge';
     return dir(y - dy) !== want ? 'base' : 'middle';
   }
   // the block a wall torch, sign, banner, ladder, lantern, button, lever, rail, dripstone, bamboo ... hangs on or stands
