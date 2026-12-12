@@ -266,6 +266,80 @@ const WG = {};
   };
 })();
 
+// ---- 26.3 Wilderness Bound: 斑驳森林的地表材质规则（coarse_dirt）-------------------------------
+// 官方的 overworld/biome_surface/dappled_forest.json：small_patch 噪声 > 1.2 的地方，地表从 grass_block 换成
+// coarse_dirt（"林间一块块裸露的粗泥"）。两件事要做：
+//   1. small_patch 这个噪声 26.2 的数据里没有（26.3 新加），按官方 json 补进 D.noise；
+//   2. 在 overworld 的地表规则里插一条 biome == dappled_forest 的分支（官方那张规则表按群系分派）。
+(function addDappledSurface() {
+  const D = typeof self !== 'undefined' && self.WG_DATA;
+  if (!D || !D.noise || !D.noise_settings || !D.noise_settings.overworld) return;
+  if (!D.noise.small_patch) {
+    // data/minecraft/worldgen/noise/small_patch.json（26.3 的新格式：base_amplitude / base_octave /
+    // amplitude_modifiers）。26.2 的数据是老的 amplitudes / firstOctave；两者的对应关系拿 jar 里同名噪声
+    // 对过（surface_secondary / patch / temperature / vegetation 四个都对得上）：
+    //   amplitudes = amplitude_modifiers，firstOctave = base_octave
+    D.noise.small_patch = {
+      amplitudes: [3.0],
+      firstOctave: -3
+    };
+  }
+  // 具名规则表（官方的 worldgen/material_rule/*）：compileRule 遇到字符串就去这里取
+  const M = D.material_rule || (D.material_rule = {});
+  // 官方 overworld/biome_surface/default.json：不在水下 → 草方块，否则泥土。
+  // 引擎的 'not_underwater' 条件原本没有，现在补在 compileCond 里（vanilla: SurfaceRules.notUnderwater）
+  if (!M['overworld/biome_surface/default']) M['overworld/biome_surface/default'] = {
+    type: 'minecraft:sequence',
+    sequence: [{
+      type: 'minecraft:condition',
+      if_true: 'minecraft:not_underwater',
+      then_run: {
+        type: 'minecraft:block',
+        result_state: {
+          Name: 'minecraft:grass_block',
+          Properties: {
+            snowy: 'false'
+          }
+        }
+      }
+    }, {
+      type: 'minecraft:block',
+      result_state: {
+        Name: 'minecraft:dirt',
+        Properties: {}
+      }
+    }]
+  };
+  const sr = D.noise_settings.overworld.surface_rule;
+  if (!sr || !sr.sequence) return;
+  const branch = {
+    type: 'minecraft:condition',
+    if_true: {
+      type: 'minecraft:biome',
+      biome_is: 'minecraft:dappled_forest'
+    },
+    then_run: {
+      type: 'minecraft:condition',
+      if_true: {
+        type: 'minecraft:noise_threshold',
+        noise: 'minecraft:small_patch',
+        min_threshold: 1.2000000476837158,
+        max_threshold: 1.7976931348623157e308
+      },
+      then_run: {
+        type: 'minecraft:block',
+        result_state: {
+          Name: 'minecraft:coarse_dirt',
+          Properties: {}
+        }
+      },
+      else_run: 'minecraft:overworld/biome_surface/default'
+    }
+  };
+  // 放在 sequence 的最前面：地表规则按顺序匹配，先命中先返回
+  if (!JSON.stringify(sr.sequence).includes('dappled_forest')) sr.sequence.unshift(branch);
+})();
+
 // ---- 26.3 Wilderness Bound: 废弃营地的树林池用到的特征名 --------------------------------------------
 // 营地（structgen.js 的 feature_pool_element）直接按名字放 placed feature；26.2 没有
 // bamboo_in_structure 这个名字（26.3 竹林营地拿来长竹子），用现成的 bamboo 顶上
@@ -2663,8 +2737,17 @@ const WG = {};
       return this.height - 1 + this.minY - a.below_top;
     }
     compileCond(c) {
-      const t = c.type.replace('minecraft:', ''),
-        X = this.ctx;
+      const X = this.ctx;
+      // a condition can be a name ('minecraft:not_underwater'): vanilla's SurfaceRules has a few of those
+      // pre-registered by name, and the official material_rule files use them
+      if (typeof c === 'string') {
+        const nm = c.replace('minecraft:', '');
+        if (nm === 'not_underwater') return () => X.waterHeight === -2147483648 || X.y >= X.waterHeight;
+        if (nm === 'above_preliminary_surface') return () => X.y >= X.ms;
+        if (nm === 'hole') return () => X.surfaceDepth <= 0;
+        throw new Error('surface condition ' + c);
+      }
+      const t = c.type.replace('minecraft:', '');
       switch (t) {
         case 'biome':
           {
@@ -2701,6 +2784,11 @@ const WG = {};
               s = c.add_stone_depth;
             return () => X.y + (s ? X.stoneAbove : 0) >= a + X.surfaceDepth * m;
           }
+        case 'not_underwater':
+          // vanilla's SurfaceRules.notUnderwater: the column's water surface is above this block's column top.
+          // (X.waterHeight is the y of the block just above the water column, or Integer.MIN_VALUE when the
+          // column has no water at all - a land column is therefore "not underwater" at any y.)
+          return () => X.waterHeight === -2147483648 || X.y >= X.waterHeight;
         case 'water':
           {
             const o = c.offset,
@@ -2739,6 +2827,14 @@ const WG = {};
     }
     compileRule(r) {
       if (!this.ctx) this.ctx = {};
+      // a rule can be a name ('minecraft:overworld/biome_surface/default'): vanilla's RuleBasedStateProvider
+      // refers to the named rules in worldgen/material_rule/*. 26.2's data inlined everything, 26.3's dappled
+      // forest branch (and the rest of the official tree) name them.
+      if (typeof r === 'string') {
+        const named = self.WG_DATA && self.WG_DATA.material_rule && self.WG_DATA.material_rule[r.replace('minecraft:', '')];
+        if (!named) throw new Error('surface rule ' + r);
+        return this.compileRule(named);
+      }
       const t = r.type.replace('minecraft:', '');
       switch (t) {
         case 'block':
@@ -2760,7 +2856,8 @@ const WG = {};
         case 'condition':
           {
             const c = this.compileCond(r.if_true),
-              f = this.compileRule(r.then_run);
+              f = this.compileRule(r.then_run),
+              e = r.else_run === undefined ? null : this.compileRule(r.else_run);
             // conditions are memoised per position like vanilla's LazyCondition
             let stamp = -1,
               val = false;
@@ -2769,7 +2866,7 @@ const WG = {};
                 stamp = this.ctx.stamp;
                 val = c();
               }
-              return val ? f() : -1;
+              return val ? f() : e ? e() : -1;
             };
           }
         case 'bandlands':

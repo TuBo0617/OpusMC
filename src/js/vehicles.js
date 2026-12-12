@@ -5,7 +5,7 @@
 // riding, steering, breaking, saving; vanilla's models (BoatModel / RaftModel / MinecartModel, turned for this
 // game's y-up models) and textures. Rails join up with their neighbours when placed.
 // ---------------------------------------------------------------------------
-const BOAT_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'bamboo'];
+const BOAT_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'bamboo', 'poplar'];
 const BOAT_ITEM = {}; // item key -> [wood, chest]
 for (const w of BOAT_WOODS) {
   const raft = w === 'bamboo';
