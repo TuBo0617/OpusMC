@@ -3107,6 +3107,59 @@ class MenuScreen {
     this.blurBg = true;
   }
   layout() {}
+  // 26.4: menus were mouse-only (only Escape worked). Give every MenuScreen keyboard navigation: Tab cycles the
+  // (non-static) widgets, arrows move between them / nudge sliders, Enter or Space activates the focused one.
+  // The focus is narrated (title and button label included), which is the part the container navigation lacked.
+  kbWidgets() {
+    return this.widgets.filter(w => !w.text && w.enabled !== false);
+  }
+  kbMenuFocus(w, silent) {
+    if (!w) return;
+    this._focusW = w;
+    if (silent) return;
+    let label = typeof w.label === 'function' ? w.label() : w.label || '';
+    if (w.slider && w.value !== undefined) label += ' ' + Math.round(w.value * 100) + '%';
+    const title = this.title ? this.title + '，' : '';
+    Narrator.speak(title + label + '，' + (w.slider ? '左右方向键调整' : '按回车确定'));
+    Sound.init();
+    try { Sound.click(); } catch (e) {}
+  }
+  key(ui, ev) {
+    if (ev.key === 'Escape' && this.onEsc) {
+      this.onEsc();
+      return true;
+    }
+    const list = this.kbWidgets();
+    if (!list.length) return false;
+    const k = ev.key;
+    if (k === 'Tab' || k === 'ArrowDown' || k === 'ArrowUp') {
+      const cur = list.indexOf(this._focusW),
+        d = k === 'ArrowUp' || ev.shiftKey ? -1 : 1;
+      this.kbMenuFocus(list[(cur + d + list.length) % list.length]);
+      return true;
+    }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const w = this._focusW || list[0],
+        d = k === 'ArrowRight' ? 0.05 : -0.05;
+      if (w.slider) {
+        w.value = clamp(w.value + d, 0, 1);
+        if (w.onChange) w.onChange(w.value);
+        this.kbMenuFocus(w);
+      } else this.kbMenuFocus(w);
+      return true;
+    }
+    if (k === 'Enter' || k === ' ') {
+      const w = this._focusW || list[0];
+      if (!w.slider && w.onClick) {
+        Sound.init();
+        Sound.click();
+        w.onClick();
+      }
+      this.kbMenuFocus(w);
+      return true;
+    }
+    return false;
+  }
   draw(ui) {
     var _this$titleY;
     if (this.blurBg) ui.menuBackground();else if (this.bgDirt) this.drawDirt(ui);else if (this.bgDim) ui.dim(this.bgDim);
@@ -3114,6 +3167,13 @@ class MenuScreen {
     if (this.drawExtra) this.drawExtra(ui);
     for (const w of this.widgets) {
       if (w.slider) ui.slider(w);else if (w.text) Font.center(ui.ctx, typeof w.text === 'function' ? w.text() : w.text, w.x, w.y, w.color || '#FFFFFF');else ui.button(w);
+    }
+    // draw the keyboard focus ring over widgets
+    if (this._focusW) {
+      const w = this._focusW;
+      ui.ctx.strokeStyle = '#ffffff';
+      ui.ctx.lineWidth = 2;
+      ui.ctx.strokeRect(w.x - 2, w.y - 2, w.w + 4, w.h + 4);
     }
     for (const w of this.widgets) if (w.tip && ui.hit(w)) ui.tooltip(w.tip.map(t => ({
       text: t
@@ -3159,13 +3219,6 @@ class MenuScreen {
   }
   mouseUp() {
     this.dragging = null;
-  }
-  key(ui, ev) {
-    if (ev.key === 'Escape' && this.onEsc) {
-      this.onEsc();
-      return true;
-    }
-    return false;
   }
 }
 

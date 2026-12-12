@@ -267,6 +267,19 @@ class MerchantScreen extends ContainerScreen {
     const keep = this.sel;
     this.pick(keep);
   }
+  // 26.4 Repeat Trade：按 R（和合成的 Repeat Recipe 同一个键）重复上一次交易。vanilla 的
+  // MerchantScreen.keyPressed 在 R 且当前交易可成交时直接再 trade 一次，支付由 trade() 从
+  // 已备好的支付槽扣，扣完自动 pick(keep) 补货，所以玩家连按 R 就能连续交易。
+  key(ui, ev) {
+    if ((ev.code === 'KeyR' || ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const o = this.offer();
+      if (o && o.used < o.uses && this.matches(this.pay[0], o.a, o.an) && (!o.b || this.matches(this.pay[1], o.b, o.bn))) {
+        this.trade();
+        return true;
+      }
+    }
+    return super.key(ui, ev);
+  }
   close() {
     for (let k = 0; k < 2; k++) if (this.pay[k]) {
       this.giveBack(this.pay[k]);
