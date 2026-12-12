@@ -351,34 +351,58 @@ const WG = {};
 
 // ---- 26.4 Deep Freeze: 冰洞群系 -------------------------------------------------------------------
 // 26.2 的 worldgen 数据里没有 ice_caves（66 个群系：有 lush/dripstone/sulfur caves），这里以滴水石洞穴
-// 为模板补一份：温度 0、有降水、洞穴刷怪表留空（霜咬由 spawning.js 的补丁按群系名注入）。冰锥与冰面不在
-// 地物阶段放，而是在生成阶段直接写进方块数组（见下面的 Generator.iceCaves）。名字排在 biome_order 末尾，
-// 老存档的群系 id 不受影响。
+// 为模板补一份，再把官方 26.4 data/minecraft/worldgen/biome/ice_caves.json 的字段逐项覆盖：
+// temperature 0、downfall 0（官方是 0，不是 0.5）、水色/雾色 #14559b、天空 #7fa1ff、
+// cave 的 carvers、刷怪表（含霜咬 frostbite）。冰锥与冰面不在地物阶段放，而是在生成阶段直接写进方块数组
+// （见下面的 Generator.iceCaves）。名字排在 biome_order 末尾，老存档的群系 id 不受影响。
 (function addIceCaves() {
   const D = typeof self !== 'undefined' && self.WG_DATA;
   if (!D || !D.biome || !D.biome.dripstone_caves || D.biome.ice_caves) return;
   const b = JSON.parse(JSON.stringify(D.biome.dripstone_caves));
   b.temperature = 0;
-  b.downfall = 0.5;
+  b.downfall = 0;
   b.has_precipitation = true;
   b.effects = {
-    water_color: '#3d7dd8'
+    water_color: '#14559b'
   };
-  b.attributes = {
-    'minecraft:visual/sky_color': '#b8d9ff',
-    'minecraft:visual/fog_color': '#cfe6ff'
+  b.attributes = Object.assign({}, b.attributes, {
+    'minecraft:visual/sky_color': '#7fa1ff',
+    'minecraft:visual/fog_color': '#14559b',
+    'minecraft:visual/water_fog_color': '#14559b'
+  });
+  // 官方的 carvers：洞穴 + 峡谷（滴水石洞穴的模板已经带着，这里确保一致）
+  b.carvers = ['minecraft:cave', 'minecraft:cave_extra_underground', 'minecraft:canyon'];
+  // 官方的刷怪表（monster 含霜咬 frostbite、stray；地下水下是发光鱿鱼），ambient 是蝙蝠
+  b.spawners = {
+    ambient: [{ type: 'minecraft:bat', minCount: 8, maxCount: 8, weight: 10 }],
+    axolotls: [],
+    creature: [],
+    misc: [],
+    monster: [
+      { type: 'minecraft:creeper', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:skeleton', minCount: 4, maxCount: 4, weight: 90 },
+      { type: 'minecraft:stray', minCount: 4, maxCount: 4, weight: 10 },
+      { type: 'minecraft:frostbite', minCount: 4, maxCount: 4, weight: 50 },
+      { type: 'minecraft:slime', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:spider', minCount: 4, maxCount: 4, weight: 100 },
+      { type: 'minecraft:zombie', minCount: 4, maxCount: 4, weight: 50 },
+      { type: 'minecraft:enderman', minCount: 1, maxCount: 4, weight: 10 },
+      { type: 'minecraft:witch', minCount: 1, maxCount: 1, weight: 5 },
+      { type: 'minecraft:zombie_villager', minCount: 1, maxCount: 1, weight: 5 }
+    ],
+    underground_water_creature: [{ type: 'minecraft:glow_squid', minCount: 2, maxCount: 4, weight: 10 }],
+    water_ambient: [],
+    water_creature: []
   };
-  // 地物槽（0..10）：只留紫水晶洞和发光地衣；冰锥与冰面在生成阶段直接写（worldgen.js 的 iceCaves：
-  // 走 Features.decorate 那条线时写进去的方块会被后到的区块数据盖掉），所以不放 large_icicle / ice_cave_floor
+  // 地物槽（0..10）：官方 underground_ores 在槽 6（由 tools/import_icecave_ores.py 挂上），
+  // 其它槽里冰锥/冰晶/冰面走生成阶段直接写（Features.decorate 写进去会被后到的区块数据盖掉）
   b.features[2] = ['minecraft:amethyst_geode'];
   b.features[5] = [];
   b.features[7] = [];
   b.features[9] = ['minecraft:glow_lichen'];
-  for (const k of ['monster', 'creature', 'water_creature', 'water_ambient', 'underground_water_creature', 'axolotls']) b.spawners[k] = [];
   D.biome.ice_caves = b;
   D.biome_cn.ice_caves = '冰洞';
   D.biome_order.push('ice_caves');
-
 })();
 (function () {
   // ---- 64-bit integers as (hi, lo) int32 pairs ----------------------------------------------
@@ -2031,7 +2055,7 @@ const WG = {};
     farC = span(0.3, 1);
   const OCEANS = [['deep_frozen_ocean', 'deep_cold_ocean', 'deep_ocean', 'deep_lukewarm_ocean', 'warm_ocean'], ['frozen_ocean', 'cold_ocean', 'ocean', 'lukewarm_ocean', 'warm_ocean']];
   const MIDDLE = [['snowy_plains', 'snowy_plains', 'snowy_plains', 'snowy_taiga', 'taiga'], ['plains', 'plains', 'forest', 'taiga', 'old_growth_spruce_taiga'], ['flower_forest', 'plains', 'forest', 'birch_forest', 'dark_forest'], ['savanna', 'savanna', 'forest', 'jungle', 'jungle'], ['desert', 'desert', 'desert', 'desert', 'desert']];
-  const MIDDLE_V = [['ice_spikes', null, 'snowy_taiga', null, null], [null, null, null, null, 'old_growth_pine_taiga'], ['sunflower_plains', null, null, 'old_growth_birch_forest', null], [null, null, 'plains', 'sparse_jungle', 'bamboo_jungle'], [null, null, null, null, null]];
+  const MIDDLE_V = [['ice_spikes', null, 'snowy_taiga', null, null], ['dappled_forest', null, null, null, 'old_growth_pine_taiga'], ['sunflower_plains', null, null, 'old_growth_birch_forest', null], [null, null, 'plains', 'sparse_jungle', 'bamboo_jungle'], [null, null, null, null, null]];
   const PLATEAU = [['snowy_plains', 'snowy_plains', 'snowy_plains', 'snowy_taiga', 'snowy_taiga'], ['meadow', 'meadow', 'forest', 'taiga', 'old_growth_spruce_taiga'], ['meadow', 'meadow', 'meadow', 'meadow', 'pale_garden'], ['savanna_plateau', 'savanna_plateau', 'forest', 'forest', 'jungle'], ['badlands', 'badlands', 'badlands', 'wooded_badlands', 'wooded_badlands']];
   const PLATEAU_V = [['ice_spikes', null, null, null, null], ['cherry_grove', null, 'meadow', 'meadow', 'old_growth_pine_taiga'], ['cherry_grove', 'cherry_grove', 'forest', 'birch_forest', null], [null, null, null, null, null], ['eroded_badlands', 'eroded_badlands', null, null, null]];
   const SHATTERED = [['windswept_gravelly_hills', 'windswept_gravelly_hills', 'windswept_hills', 'windswept_forest', 'windswept_forest'], ['windswept_gravelly_hills', 'windswept_gravelly_hills', 'windswept_hills', 'windswept_forest', 'windswept_forest'], ['windswept_hills', 'windswept_hills', 'windswept_hills', 'windswept_forest', 'windswept_forest'], [null, null, null, null, null], [null, null, null, null, null]];
@@ -2039,23 +2063,13 @@ const WG = {};
     const out = [];
     const add = (t, h, c, e, d, w, off, b) => out.push([[t, h, c, e, d, w, point(off)], b]);
     const surf = (t, h, c, e, w, off, b) => {
-      // 26.3 的斑驳森林和森林共用同一个气候格子，参数完全重叠的话 BiomeTree 只会找到先建叶子的那个
-      // （斑驳森林一个区块都不会有），所以按 weirdness 的正负把它们分开
-      let ww = w;
-      if (b === 'dappled_forest') ww = span(w[1] > 0 ? 0 : w[0], w[1] > 0 ? w[1] : 0);
-      else if (b === 'forest' && w[1] > 0) ww = span(w[0], 0);
-      add(t, h, c, e, point(0), ww, off, b);
-      add(t, h, c, e, point(1), ww, off, b);
+      add(t, h, c, e, point(0), w, off, b);
+      add(t, h, c, e, point(1), w, off, b);
     };
     const under = (t, h, c, e, w, off, b) => add(t, h, c, e, span(0.2, 0.9), w, off, b);
     const bottom = (t, h, c, e, w, off, b) => add(t, h, c, e, point(1.1), w, off, b);
     const neg = w => w[1] < 0;
-    const middle = (i, j, w) => {
-      const base = neg(w) ? MIDDLE[i][j] : MIDDLE_V[i][j] || MIDDLE[i][j];
-      // 26.3 的斑驳森林：温带森林分出一半（同一个噪声决定，存档稳定；biome_order 里排在末尾，老存档的 id 不变）
-      if (base === 'forest' && w[1] > 0) return 'dappled_forest';
-      return base;
-    };
+    const middle = (i, j, w) => neg(w) ? MIDDLE[i][j] : MIDDLE_V[i][j] || MIDDLE[i][j];
     const badlands = (j, w) => j < 2 ? neg(w) ? 'badlands' : 'eroded_badlands' : j < 3 ? 'badlands' : 'wooded_badlands';
     const middleOrBadlands = (i, j, w) => i === 4 ? badlands(j, w) : middle(i, j, w);
     const plateau = (i, j, w) => {
@@ -2217,11 +2231,14 @@ const WG = {};
     peaks(span(0.56666666, 0.7666667));
     high(span(0.7666667, 0.93333334));
     mid(span(0.93333334, 1));
-    // underground（冰洞排在最前：寒冷地区的地下优先算它）
-    under(span(-1, -0.62), span(-1, 0.1), farC, FULL, FULL, 0, 'ice_caves');
+    // 地下群系的注册顺序 = 优先级（BiomeTree 先命中先返回）。按官方字节码的顺序：
+    // dripstone → lush → deep_dark → ice_caves（最后），所以冰洞只在其它洞穴都不匹配的寒冷深海下方出现。
     under(FULL, FULL, span(0.8, 1), FULL, FULL, 0, 'dripstone_caves');
     under(FULL, span(0.7, 1), FULL, FULL, FULL, 0, 'lush_caves');
     bottom(FULL, FULL, FULL, S2(E[0], E[1]), FULL, 0, 'deep_dark');
+    // 冰洞：t=span(-1,-0.8) h=span(-1,0.7) c=span(-1.05,-0.19) e=FULL d=span(0.5,1.1) w=FULL
+    // ——注意是「深海下方的深处」，不是寒冷内陆；大陆度参数要传原始浮点（span 内部会 q，传已量化的值会双重量化）。
+    add(span(-1, -0.8), span(-1, 0.7), span(-1.05, -0.19), FULL, span(0.5, 1.1), FULL, 0, 'ice_caves');
     return out;
   }
 
