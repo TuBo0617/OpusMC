@@ -512,11 +512,7 @@ class Game {
     this.rainTarget = meta.rainTarget || 0;
     this.weatherTimer = meta.weatherTimer > 0 ? meta.weatherTimer : this.weatherSpan(this.rainTarget); // (saved like vanilla's rainTime)
     this.adv = meta.adv || {};
-    this.stats = meta.stats || {
-      kills: 0,
-      placed: 0,
-      mined: 0
-    };
+    this.stats = Stats.migrate(meta.stats);
     this.tutorial = (_meta$tutorial = meta.tutorial) !== null && _meta$tutorial !== void 0 ? _meta$tutorial : meta.mode === 'survival' && !['mc', 'vet'].includes(this.settings.playerKind) ? 0 : -1;
     this.tutStat = {
       moved: 0
@@ -1248,6 +1244,11 @@ class Game {
     this.tickFov();
     this.world.time++;
     this.worldTime += this.net && this.timeRate != null ? this.timeRate : 1; // a server's clock may be stopped
+    // 统计信息 → 通用 → 游戏时长 / 世界打开时间（原版按 tick 记，20 tick = 1 秒）
+    Stats.add(this, 'play_time');
+    Stats.add(this, 'total_world_time');
+    Stats.add(this, 'time_since_death');
+    Stats.add(this, 'time_since_rest');
     const p = this.player;
     // an item this game doesn't have in the inventory (put there from an old world's chest, a room's, a bad drop): every
     // use of the hand threw with it each tick and the hand wasn't drawn - "interaction: reading 'tool'", "render: reading
@@ -1361,6 +1362,10 @@ class Game {
     this.markerParticles();
     this.bubbleColumnFx();
     this.guard('ambient sounds', () => this.ambientSounds());
+    // 背景音乐（按群系的 music.<事件>，放完歇几分钟再放）
+    this.guard('music', () => {
+      if (Sound.musicUpdate) Sound.musicUpdate(this);
+    });
     Sound.listener = {
       x: p.pos[0],
       y: p.pos[1] + 1.6,
@@ -2777,14 +2782,22 @@ class Game {
     if (src && (src.attacker === this.player || src.player)) {
       const xp = m.T.hostile ? 5 : 1 + (Math.random() * 3 | 0);
       if (m.T.hostile) this.grant('kill');
+      Stats.mob(this, 'killed', m.T.key); // 统计信息 → 生物 → 击杀
+      Stats.add(this, 'mob_kills');
       this.dropXp(m.pos[0], m.pos[1] + 0.5, m.pos[2], xp);
     }
   }
   onPlayerHurt(src) {
     this.hurtTilt = 1;
+    // 统计信息 → 通用 → 承受伤害量（原版单位：1 = 半颗心的十分之一）
+    if (src && src.amount) Stats.add(this, 'damage_taken', Math.round(src.amount * 10));
   }
   onPlayerDeath(src) {
     const p = this.player;
+    // 统计信息 → 通用 → 死亡次数 / 被<生物>击杀 / 自上次死亡
+    Stats.add(this, 'deaths');
+    this.stats.custom.time_since_death = 0;
+    if (src && src.attacker && src.attacker.T) Stats.mob(this, 'killed_by', src.attacker.T.key);
     const msgs = {
       in_wall: '在墙里窒息而亡',
       fall: '从高处摔了下来',
@@ -3472,7 +3485,8 @@ class Game {
         }[b.key] || Array.isArray(b.xp) && b.xp;
         // (the first blocks' xp is a range too: nether quartz / gold ore, the spawner; silk touch gives none, as vanilla)
         if (xp && this.canHarvest(id, held) && !enchLevel(held, 'silk_touch')) this.dropXp(x + 0.5, y + 0.5, z + 0.5, xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
-        this.stats.mined++;
+        this.stats.custom.blocks_mined = (this.stats.custom.blocks_mined || 0) + 1;
+        Stats.item(this, 'mined', b.key); // 统计信息 → 物品 → 开采
       }
     }
     // door: remove other half (the half broken, still there, isn't broken again by losing it: that dropped a second
@@ -4540,8 +4554,9 @@ class Game {
       if (!held.count) p.inv.slots[p.inv.sel] = null;
     }
     p.swing();
-    this.stats.placed++;
-    if (this.stats.placed >= 100) this.grant('build');
+    this.stats.custom.blocks_placed = (this.stats.custom.blocks_placed || 0) + 1;
+    Stats.item(this, 'used', BLOCKS[id].key); // 统计信息 → 物品 → 使用
+    if (this.stats.custom.blocks_placed >= 100) this.grant('build');
     if (BLOCKS[id].gravity) this.onNeighborUpdate(x, y, z, id);
     this.flushMesh();
   }

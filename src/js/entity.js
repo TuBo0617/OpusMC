@@ -1175,6 +1175,7 @@ class Player extends Living {
     } else {
       if (input.jump && this.onGround && !this.inWater && !this.inLava) {
         this.vel[1] = 0.42 * jumpFactorOf(this) + effectJumpBoost(this); // (honey: half)
+        if (this.game && this.game.player === this) Stats.add(this.game, 'jump'); // 统计信息 → 通用 → 跳跃次数
         if (this.sprinting) {
           this.vel[0] += -Math.sin(this.yaw) * 0.2;
           this.vel[2] += -Math.cos(this.yaw) * 0.2;
@@ -1224,6 +1225,10 @@ class Player extends Living {
       });
     }
     const dist = Math.hypot(dx, dz);
+    // 统计信息 → 通用 → 行走 / 疾跑 / 潜行距离（原版按厘米记）
+    if (this.game && this.game.player === this && dist > 0) {
+      if (this.flying) Stats.dist(this.game, 'fly_one_cm', dist);else if (this.inWater) Stats.dist(this.game, 'swim_one_cm', dist);else if (this.sneaking) Stats.dist(this.game, 'crouch_one_cm', dist);else if (this.sprinting) Stats.dist(this.game, 'sprint_one_cm', dist);else Stats.dist(this.game, 'walk_one_cm', dist);
+    }
     if (this.onGround && !this.flying) {
       this.distWalked += dist;
       if (this.sprinting) this.exhaust(0.1 * dist);

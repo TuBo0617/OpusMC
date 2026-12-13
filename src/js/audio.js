@@ -576,7 +576,9 @@ Object.assign(Sound, {
     if (window.SOUND_BASES && window.SOUND_BASES.length) {
       return window.SOUND_BASES.map(b => b + name + '.ogg');
     }
-    return ['sounds/sfx/' + name + this.ext];
+    // 同源：音效是 m4a（所有浏览器都能解），音乐是官方 original 的 ogg，两种都试一遍
+    const other = this.ext === '.m4a' ? '.ogg' : '.m4a';
+    return ['sounds/sfx/' + name + this.ext, 'sounds/sfx/' + name + other];
   },
   // ---- 音效也存本地：同一台设备第二次进世界就不用再下（Cache Storage，刷新也在） ----
   // 只受浏览器配额限制；用到六成配额就停止缓存，免得把别的数据挤掉。
@@ -595,7 +597,11 @@ Object.assign(Sound, {
       } catch (e) {}
     }
     const res = await fetch(url, opts);
-    if (cache && res.ok && Sound.cacheBytes < AUDIO_CACHE_MAX) {
+    // 只缓存真正的音频 200：以前 404 的 HTML 也会被存进来，之后 decode 失败就再也修不好了
+    // （线上地址换过一轮，老玩家缓存里全是 404 页面 → 一批音效永远不响）
+    const type = res.headers.get('Content-Type') || '';
+    const audio = !type || /^(audio|application\/octet-stream)/i.test(type);
+    if (cache && res.status === 200 && audio && Sound.cacheBytes < AUDIO_CACHE_MAX) {
       try {
         const len = Number(res.headers.get('Content-Length')) || 40000;
         if (await this.cacheBudget()) {
@@ -605,6 +611,12 @@ Object.assign(Sound, {
       } catch (e) {}
     }
     return res;
+  },
+  // a cached file that will not decode (or a stale 404 page from an older build): drop it so the next try refetches
+  purge(url) {
+    try {
+      if (typeof self !== 'undefined' && self.caches) caches.open(AUDIO_CACHE).then(c => c.delete(url)).catch(() => {});
+    } catch (e) {}
   },
   async cacheBudget() {
     if (!navigator.storage || !navigator.storage.estimate) return true;
@@ -657,7 +669,11 @@ Object.assign(Sound, {
       return fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null).then(dec).catch(() => null);
     }).then(buf => {
       this.pending.delete(name);
-      if (buf) this.remember(name, buf);
+      if (buf) this.remember(name, buf);else if (came) {
+        // 拿到了文件却解不出来：多半是缓存里存着旧版本的 404 页面 —— 丢掉重来
+        this.purge('sounds/sfx/' + name + '.m4a');
+        this.purge('sounds/sfx/' + name + '.ogg');
+      }
       return buf;
     });
     this.pending.set(name, p);
@@ -667,9 +683,9 @@ Object.assign(Sound, {
   async predecode() {
     if (!this.ctx || !this.packReady || this._predecoding) return;
     this._predecoding = true;
-    const names = new Set();
+    const names = new Set(this.slow || []);
     for (const ev in SOUNDS.events) {
-      if (!/^(block\.(stone|grass|wood|gravel|sand|dirt|deepslate)\.(step|break|place|hit)|entity\.player\.(hurt|attack\.\w+)|entity\.generic\.eat|ui\.button\.click|entity\.item\.pickup)$/.test(ev)) continue;
+      if (!/^(block\.[a-z_0-9]+\.(step|break|place|hit|fall)|step\.[a-z_0-9]+|dig\.[a-z_0-9]+|random\.[a-z_0-9_]+|ui\.[a-z_0-9_.]+|item\.[a-z_0-9_.]+|entity\.(player|generic)\.[a-z_0-9_.]+|entity\.(zombie|skeleton|creeper|spider|cow|pig|sheep|chicken)\.[a-z_0-9_.]+)$/.test(ev)) continue;
       for (const s of SOUNDS.events[ev]) names.add(s.name);
     }
     const list = [...names];
@@ -707,14 +723,112 @@ Object.assign(Sound, {
     const buf = this.cached(pick.name);
     if (buf) play(buf);else {
       const t = performance.now();
+      // 以前这里只播 250 ms 内解出来的：第一次听某个音效要现下载 + 解码，慢一点就被**静默丢掉**，
+      // 于是"大部分音效不放"（线上 1~3 KB 的音效第一次也要几百毫秒）。现在解析出来就播，
+      // 只把太迟的（>1.5 s，已经不是同一个动作了）丢掉；慢过一次的记下来，下次进场先预解码。
       this.decode(pick.name).then(b => {
-        if (performance.now() - t < 250) play(b);
+        if (!b) return;
+        const late = performance.now() - t;
+        if (late < 1500) play(b);else (this.slow || (this.slow = new Set())).add(pick.name);
       });
     }
     return true;
   },
   rr() {
     return Math.random() - Math.random();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 背景音乐：原版每个群系有自己的 music.<事件>（terrain2.js 的 VBIOME[id].music），
+// 这里按玩家所在群系挑一首放，放完歇几分钟再放下一首（原版的间隔是 10~20 分钟，网页上一局比较短，
+// 这里用 2~5 分钟，不然一局里听不到音乐）。音量跟主音量走，占 45%。
+// 曲目文件在 sounds/sfx/music/...，tools/fetch_music.py 取的官方 asset。
+// ---------------------------------------------------------------------------
+Object.assign(Sound, {
+  musicGain: null,
+  musicSrc: null,
+  musicName: '',
+  musicEvent: '',
+  musicNextAt: 0,
+  musicVolume: 0.45,
+  musicInit() {
+    if (!this.ctx || this.musicGain) return;
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0;
+    this.musicGain.connect(this.master);
+  },
+  stopMusic(fade = 1.5) {
+    if (!this.musicSrc) return;
+    const src = this.musicSrc,
+      now = this.ctx ? this.ctx.currentTime : 0;
+    this.musicSrc = null;
+    this.musicName = '';
+    try {
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
+      this.musicGain.gain.linearRampToValueAtTime(0, now + fade);
+      src.stop(now + fade);
+    } catch (e) {}
+  },
+  // 这一帧该不该放音乐：由 game.js 的主循环每帧调用
+  musicUpdate(game) {
+    if (!this.ctx || !this.packReady) return;
+    this.musicInit();
+    if (!this.musicGain) return;
+    if (this.musicSrc) return; // 正在放
+    const now = performance.now();
+    if (now < this.musicNextAt) return;
+    const ev = this.biomeMusic(game);
+    const list = SOUNDS.events[ev] || SOUNDS.events['music.game'] || SOUNDS.events['music.creative'];
+    if (!list || !list.length) {
+      this.musicNextAt = now + 120000; // 这个群系（或整个包）没有曲子，过两分钟再看
+      return;
+    }
+    // 随机挑一首，尽量不跟上一首重复
+    let pick = list[Math.floor(Math.random() * list.length)];
+    if (list.length > 1 && pick.name === this.musicName) pick = list[(list.indexOf(pick) + 1) % list.length];
+    this.musicEvent = ev;
+    this.musicNextAt = now + 60000; // 解不出来也别一直重试
+    this.decode(pick.name).then(buf => {
+      if (!buf || !this.ctx) return;
+      this.musicInit();
+      const src = this.ctx.createBufferSource(),
+        now2 = this.ctx.currentTime,
+        vol = Math.max(0, Math.min(1, this.volume * this.musicVolume * (pick.volume || 1)));
+      src.buffer = buf;
+      src.loop = false;
+      src.connect(this.musicGain);
+      this.musicGain.gain.cancelScheduledValues(now2);
+      this.musicGain.gain.setValueAtTime(0, now2);
+      this.musicGain.gain.linearRampToValueAtTime(vol, now2 + 3);
+      src.onended = () => {
+        if (this.musicSrc !== src) return;
+        this.musicSrc = null;
+        this.musicName = '';
+        // 放完歇 2~5 分钟
+        this.musicNextAt = performance.now() + (120 + Math.random() * 180) * 1000;
+      };
+      this.musicSrc = src;
+      this.musicName = pick.name;
+      try {
+        src.start();
+      } catch (e) {
+        this.musicSrc = null;
+      }
+    });
+  },
+  // 玩家所在群系的音乐事件（terrain2.js 从群系的 attributes 里读出来的）
+  biomeMusic(game) {
+    try {
+      const p = game && game.player;
+      if (!p) return 'music.game';
+      const v = game.vbiomeAt ? game.vbiomeAt(Math.floor(p.pos[0]), Math.floor(p.pos[2])) : null;
+      const m = v && v.music;
+      return m || 'music.game';
+    } catch (e) {
+      return 'music.game';
+    }
   }
 });
 

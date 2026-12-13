@@ -3298,3 +3298,254 @@ function planRecipe(r, avail, size) {
   }
   return out;
 }
+
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Statistics (vanilla's 统计信息 screen): the three tabs
+//   通用 (general): the custom stats - counters, distances and play time
+//   物品 (items): for every item the game has - mined / broken / crafted / used / picked up / dropped
+//   生物 (mobs): killed / killed by, for every kind of mob
+// The counters live in `game.stats`, saved with the world (meta.stats) and keyed like vanilla's:
+//   { custom: { jump: 3, walk_one_cm: 1520, ... }, mined: { stone: 12 }, used: { ... }, ... }
+// (the three fields saves used before this round - kills / placed / mined - are migrated: see Stats.migrate)
+// ---------------------------------------------------------------------------
+
+// ---- 通用 (custom) ----
+// [key, 中文名, kind] - kind: n = a count, cm = a distance in cm (shown in m), time = ticks (shown as 时:分:秒)
+// The list follows the wiki's order (统计信息 → 统计信息列表), so a player finds the same names in the same places.
+const STAT_CUSTOM = [
+  ['animals_bred', '繁殖动物次数', 'n'],
+  ['bell_ring', '鸣钟次数', 'n'],
+  ['clean_armor', '清洗盔甲次数', 'n'],
+  ['clean_banner', '清洗旗帜次数', 'n'],
+  ['clean_shulker_box', '潜影盒清洗次数', 'n'],
+  ['open_barrel', '木桶打开次数', 'n'],
+  ['open_chest', '箱子打开次数', 'n'],
+  ['open_enderchest', '末影箱打开次数', 'n'],
+  ['open_shulker_box', '潜影盒打开次数', 'n'],
+  ['trigger_trapped_chest', '陷阱箱触发次数', 'n'],
+  ['eat_cake_slice', '食用蛋糕片数', 'n'],
+  ['fill_cauldron', '炼药锅装水次数', 'n'],
+  ['use_cauldron', '从炼药锅取水次数', 'n'],
+  ['inspect_dispenser', '搜查发射器次数', 'n'],
+  ['inspect_dropper', '搜查投掷器次数', 'n'],
+  ['inspect_hopper', '搜查漏斗次数', 'n'],
+  ['interact_with_anvil', '与铁砧交互次数', 'n'],
+  ['interact_with_beacon', '与信标交互次数', 'n'],
+  ['interact_with_blast_furnace', '与高炉交互次数', 'n'],
+  ['interact_with_brewingstand', '与酿造台交互次数', 'n'],
+  ['interact_with_campfire', '与营火交互次数', 'n'],
+  ['interact_with_cartography_table', '与制图台交互次数', 'n'],
+  ['interact_with_crafting_table', '与工作台交互次数', 'n'],
+  ['interact_with_furnace', '与熔炉交互次数', 'n'],
+  ['interact_with_grindstone', '与砂轮交互次数', 'n'],
+  ['interact_with_lectern', '与讲台交互次数', 'n'],
+  ['interact_with_loom', '与织布机交互次数', 'n'],
+  ['interact_with_smithing_table', '与锻造台交互次数', 'n'],
+  ['interact_with_smoker', '与烟熏炉交互次数', 'n'],
+  ['interact_with_stonecutter', '与切石机交互次数', 'n'],
+  ['drop', '丢弃物品次数', 'n'],
+  ['enchant_item', '物品附魔次数', 'n'],
+  ['jump', '跳跃次数', 'n'],
+  ['mob_kills', '生物击杀数', 'n'],
+  ['player_kills', '玩家击杀数', 'n'],
+  ['play_noteblock', '音符盒播放次数', 'n'],
+  ['tune_noteblock', '音符盒调音次数', 'n'],
+  ['play_record', '播放唱片数', 'n'],
+  ['pot_flower', '盆栽种植数', 'n'],
+  ['raid_trigger', '触发袭击次数', 'n'],
+  ['raid_win', '袭击胜利次数', 'n'],
+  ['fish_caught', '捕鱼数', 'n'],
+  ['leave_game', '游戏退出次数', 'n'],
+  ['deaths', '死亡次数', 'n'],
+  ['sleep_in_bed', '床上入眠次数', 'n'],
+  ['sleep_in_straw_bed', '麦秆床上入眠次数', 'n'],
+  ['sneak_time', '潜行时间', 'time'],
+  ['talked_to_villager', '村民交互次数', 'n'],
+  ['target_hit', '击中标靶次数', 'n'],
+  ['traded_with_villager', '村民交易次数', 'n'],
+  ['play_time', '游戏时长', 'time'],
+  ['total_world_time', '世界打开时间', 'time'],
+  ['time_since_death', '自上次死亡', 'time'],
+  ['time_since_rest', '自上次入眠', 'time'],
+  ['damage_absorbed', '吸收伤害量', 'n'],
+  ['damage_blocked_by_shield', '盾牌格挡伤害量', 'n'],
+  ['damage_dealt', '造成伤害量', 'n'],
+  ['damage_dealt_absorbed', '造成伤害量（被吸收）', 'n'],
+  ['damage_dealt_resisted', '造成伤害量（被抵挡）', 'n'],
+  ['damage_resisted', '抵挡伤害量', 'n'],
+  ['damage_taken', '承受伤害量', 'n'],
+  ['aviate_one_cm', '鞘翅滑行距离', 'cm'],
+  ['boat_one_cm', '坐船移动距离', 'cm'],
+  ['climb_one_cm', '攀爬距离', 'cm'],
+  ['crouch_one_cm', '潜行距离', 'cm'],
+  ['fall_one_cm', '摔落高度', 'cm'],
+  ['fly_one_cm', '飞行距离', 'cm'],
+  ['happy_ghast_one_cm', '骑快乐恶魂移动距离', 'cm'],
+  ['horse_one_cm', '骑马移动距离', 'cm'],
+  ['minecart_one_cm', '坐矿车移动距离', 'cm'],
+  ['nautilus_one_cm', '骑鹦鹉螺移动距离', 'cm'],
+  ['pig_one_cm', '骑猪移动距离', 'cm'],
+  ['sprint_one_cm', '疾跑距离', 'cm'],
+  ['strider_one_cm', '骑炽足兽移动距离', 'cm'],
+  ['swim_one_cm', '游泳距离', 'cm'],
+  ['walk_one_cm', '行走距离', 'cm'],
+  ['walk_on_water_one_cm', '水面行走距离', 'cm'],
+  ['walk_under_water_one_cm', '水下行走距离', 'cm']
+];
+const STAT_CUSTOM_KIND = {};
+for (const [k, , kind] of STAT_CUSTOM) STAT_CUSTOM_KIND[k] = kind;
+
+// ---- the stat types (vanilla's StatisticsType) ----
+const STAT_TYPES = ['mined', 'broken', 'crafted', 'used', 'picked_up', 'dropped', 'killed', 'killed_by'];
+const STAT_ITEM_TYPES = ['mined', 'broken', 'crafted', 'used', 'picked_up', 'dropped'];
+const STAT_TYPE_CN = {
+  mined: '开采',
+  broken: '用坏',
+  crafted: '合成',
+  used: '使用',
+  picked_up: '拾起',
+  dropped: '丢弃',
+  killed: '击杀',
+  killed_by: '被击杀'
+};
+
+const Stats = {
+  // ---- storage ----
+  blank() {
+    const s = {
+      custom: {}
+    };
+    for (const t of STAT_TYPES) s[t] = {};
+    return s;
+  },
+  // (a save from before this round has only kills / placed / mined: keep them as the closest counters)
+  migrate(s) {
+    if (!s || typeof s !== 'object') return this.blank();
+    if (!s.custom || typeof s.custom !== 'object') {
+      const out = this.blank();
+      if (s.kills) out.custom.mob_kills = s.kills;
+      // (mined / placed were counted since the first version: they are not vanilla stats, kept for the
+      //  advancement that reads stats.placed - game.js's 'build')
+      out.custom.blocks_mined = s.mined || 0;
+      out.custom.blocks_placed = s.placed || 0;
+      return out;
+    }
+    for (const t of STAT_TYPES) if (!s[t] || typeof s[t] !== 'object') s[t] = {};
+    return s;
+  },
+  // ---- counting ----
+  add(game, key, n = 1) {
+    if (!game || !game.stats || !game.stats.custom) return;
+    game.stats.custom[key] = (game.stats.custom[key] || 0) + n;
+  },
+  // one more of an item stat (mined stone, crafted a torch, picked up dirt ...)
+  item(game, type, key, n = 1) {
+    if (!game || !game.stats || !key) return;
+    const t = game.stats[type];
+    if (!t) return;
+    t[key] = (t[key] || 0) + n;
+  },
+  mob(game, type, key, n = 1) {
+    this.item(game, type, key, n);
+  },
+  // a distance in cm (the game moves in blocks: 1 block = 100 cm)
+  dist(game, key, blocks) {
+    if (!(blocks > 0)) return;
+    this.add(game, key, Math.round(blocks * 100));
+  },
+  // ---- showing ----
+  fmt(n) {
+    return String(Math.floor(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  },
+  // vanilla shows a distance in cm under 1 m, then in m with one decimal
+  fmtDist(cm) {
+    if (!cm) return '0 cm';
+    if (cm < 100) return cm + ' cm';
+    const m = cm / 100;
+    return (m < 1000 ? m.toFixed(1) : Math.round(m).toLocaleString('en-US')) + ' m';
+  },
+  // ticks as 时:分:秒 (20 ticks a second)
+  fmtTime(ticks) {
+    const total = Math.floor((ticks || 0) / 20),
+      h = Math.floor(total / 3600),
+      m = Math.floor(total % 3600 / 60),
+      s = total % 60;
+    if (h) return h + ' 时 ' + m + ' 分 ' + s + ' 秒';
+    if (m) return m + ' 分 ' + s + ' 秒';
+    return s + ' 秒';
+  },
+  fmtCustom(key, v) {
+    const kind = STAT_CUSTOM_KIND[key];
+    if (kind === 'cm') return this.fmtDist(v);
+    if (kind === 'time') return this.fmtTime(v);
+    return this.fmt(v);
+  },
+  // ---- the three lists the screen draws ----
+  // 通用: the whole list, zeros included (vanilla lists them all)
+  general(game) {
+    const c = (game.stats && game.stats.custom) || {};
+    return STAT_CUSTOM.map(([key, name]) => ({
+      key,
+      name,
+      value: c[key] || 0,
+      text: this.fmtCustom(key, c[key] || 0)
+    }));
+  },
+  // 物品: one row per item, with the six item stats (only the items ever touched - vanilla's list is long)
+  items(game) {
+    const s = game.stats || this.blank(),
+      out = [];
+    const keys = typeof ITEM_KEY !== 'undefined' ? Object.keys(ITEM_KEY) : [];
+    for (const k of keys) {
+      const row = {
+        key: k,
+        name: this.itemName(k),
+        id: ITEM_KEY[k]
+      };
+      let any = false;
+      for (const t of STAT_ITEM_TYPES) {
+        const v = (s[t] && s[t][k]) || 0;
+        row[t] = v;
+        if (v) any = true;
+      }
+      if (any) out.push(row);
+    }
+    out.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh'));
+    return out;
+  },
+  // 生物: killed / killed by
+  mobs(game) {
+    const s = game.stats || this.blank(),
+      out = [],
+      names = new Set([...Object.keys(s.killed || {}), ...Object.keys(s.killed_by || {})]);
+    for (const k of names) out.push({
+      key: k,
+      name: this.mobName(k),
+      killed: (s.killed && s.killed[k]) || 0,
+      killed_by: (s.killed_by && s.killed_by[k]) || 0
+    });
+    out.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh'));
+    return out;
+  },
+  // an item's Chinese name (the game's own table), else the key
+  itemName(k) {
+    try {
+      const id = ITEM_KEY[k],
+        it = id !== undefined && typeof ITEMS !== 'undefined' ? ITEMS[id] : null;
+      if (it && it.name) return it.name;
+      if (it && it.cn) return it.cn;
+    } catch (e) {}
+    return k;
+  },
+  // a mob's Chinese name (the vanilla language table the client was built from), else the key
+  mobName(k) {
+    try {
+      const L = (window.ENTITY_DATA && window.ENTITY_DATA.extra && window.ENTITY_DATA.extra.lang) || null;
+      const t = L && (L['entity.minecraft.' + k] || L['entity.' + k]);
+      if (t) return t;
+    } catch (e) {}
+    return k;
+  }
+};

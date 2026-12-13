@@ -1394,37 +1394,266 @@ class AdvancementsScreen extends MenuScreen {
     this.game.ui.open(this.parent);
   }
 }
+// ---------------------------------------------------------------------------
+// 统计信息 (vanilla's StatisticsScreen): the three tabs of the vanilla screen -
+//   通用: the custom counters / distances / play time, in two columns
+//   物品: every item the game has, with 开采 / 用坏 / 合成 / 使用 / 拾起 / 丢弃; the column clicked sorts
+//   生物: killed / killed by
+// The wheel (or a finger) scrolls, the tabs are clicked or reached with Tab, and the screen keeps what was
+// chosen (a reopening shows the same tab and scroll - the screen is new each time: the game keeps them).
+// ---------------------------------------------------------------------------
+const STAT_TAB_NAMES = ['通用', '物品', '生物'];
 class StatsScreen extends MenuScreen {
   constructor(game, parent) {
     super(game, '统计信息');
     this.parent = parent;
     this.pauses = true;
     this.bgDim = 0.75;
+    this.titleY = 8;
+    this.tab = (StatsScreen.remember && StatsScreen.remember.tab) || 0;
+    this.scroll = (StatsScreen.remember && StatsScreen.remember.scroll) || 0;
+    this.sortCol = (StatsScreen.remember && StatsScreen.remember.sortCol) || 'used';
+    this.rows = [];
+    this.maxScroll = 0;
+    this.area = {
+      x: 0,
+      y: 0,
+      w: 0,
+      h: 0
+    };
+    this.tabRects = [];
   }
   layout() {
-    const u = this.game.ui;
+    const u = this.game.ui,
+      cx = u.w / 2,
+      W = Math.min(u.w - 20, 420);
+    this.area = {
+      x: Math.floor(cx - W / 2),
+      y: 48,
+      w: W,
+      h: u.h - 48 - 34
+    };
+    // the three tabs along the top (vanilla's own words)
+    const tw = Math.floor((W - 8) / 3);
+    this.tabRects = STAT_TAB_NAMES.map((n, i) => ({
+      x: this.area.x + 4 + i * tw,
+      y: 26,
+      w: tw - 2,
+      h: 18,
+      label: n,
+      act: () => this.setTab(i)
+    }));
     this.widgets = [{
-      x: u.w / 2 - 100,
+      x: cx - 100,
       y: u.h - 28,
       w: 200,
       h: 20,
       label: '完成',
-      onClick: () => this.game.ui.open(this.parent)
+      onClick: () => this.back()
     }];
+    this.build();
+  }
+  back() {
+    StatsScreen.remember = {
+      tab: this.tab,
+      scroll: this.scroll,
+      sortCol: this.sortCol
+    };
+    this.game.ui.open(this.parent);
+  }
+  setTab(i) {
+    if (this.tab === i) return;
+    Sound.click();
+    this.tab = i;
+    this.scroll = 0;
+    this.build();
+  }
+  // the rows of the chosen tab, and how far the list scrolls
+  build() {
+    const g = this.game;
+    if (this.tab === 0) this.rows = Stats.general(g).map(r => ({
+      h: 11,
+      r
+    }));else if (this.tab === 1) {
+      const list = Stats.items(g);
+      const col = this.sortCol;
+      list.sort((a, b) => (b[col] || 0) - (a[col] || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
+      this.rows = list.map(r => ({
+        h: 12,
+        r
+      }));
+    } else this.rows = Stats.mobs(g).map(r => ({
+      h: 12,
+      r
+    }));
+    const total = this.rows.reduce((s, x) => s + x.h, 0);
+    this.maxScroll = Math.max(0, total - this.area.h + 4);
+    this.scroll = clamp(this.scroll || 0, 0, this.maxScroll);
+  }
+  // the wheel scrolls the list (a mouse notch is 100 px in the browser: one notch is a few rows)
+  wheel(ui, dy) {
+    this.scroll = clamp((this.scroll || 0) + Math.sign(dy) * 22, 0, this.maxScroll || 0);
+  }
+  // touch (touch.js): a finger drags the list
+  scrollPx(d) {
+    this.scroll = clamp((this.scroll || 0) - d, 0, this.maxScroll || 0);
+  }
+  mouseDown(ui, mx, my, b) {
+    if (b === 0) for (const t of this.tabRects) if (ui.hit(t, mx, my)) {
+      t.act();
+      return;
+    }
+    // the item tab's header sorts (vanilla: a click on 开采 / 合成 / 使用 ...)
+    if (this.tab === 1 && this.headerCols) for (const h of this.headerCols) if (ui.hit(h, mx, my)) {
+      Sound.click();
+      this.sortCol = h.col;
+      this.scroll = 0;
+      this.build();
+      return;
+    }
+    super.mouseDown(ui, mx, my, b);
   }
   drawExtra(ui) {
-    const g = this.game,
-      s = g.stats,
-      c = ui.ctx;
-    const lines = [['游戏天数', Math.floor(g.worldTime / 24000) + 1], ['放置的方块', s.placed], ['挖掘的方块', s.mined], ['击杀的生物', s.kills], ['经验等级', g.xpLevel()], ['世界种子', g.world.seed]];
-    lines.forEach(([a, b], i) => {
-      Font.draw(c, a, ui.w / 2 - 100, 50 + i * 14, '#FFFFFF');
-      const t = String(b);
-      Font.draw(c, t, ui.w / 2 + 100 - Font.width(t), 50 + i * 14, '#FFFF55');
+    const c = ui.ctx,
+      a = this.area,
+      g = this.game;
+    // the tabs (the chosen one lit, as vanilla's button row)
+    this.tabRects.forEach((t, i) => {
+      const on = this.tab === i;
+      c.fillStyle = on ? 'rgba(90,140,220,0.55)' : 'rgba(0,0,0,0.45)';
+      c.fillRect(t.x, t.y, t.w, t.h);
+      c.fillStyle = on ? 'rgba(170,210,255,0.95)' : 'rgba(255,255,255,0.18)';
+      c.fillRect(t.x, t.y, t.w, 1);
+      c.fillRect(t.x, t.y + t.h - 1, t.w, 1);
+      c.fillRect(t.x, t.y + 1, 1, t.h - 2);
+      c.fillRect(t.x + t.w - 1, t.y + 1, 1, t.h - 2);
+      Font.center(c, t.label, t.x + t.w / 2, t.y + 5, on ? '#FFFFFF' : '#A0A0A0');
+    });
+    // the list
+    c.save();
+    c.beginPath();
+    c.rect(a.x, a.y, a.w, a.h);
+    c.clip();
+    const top = a.y - (this.scroll || 0);
+    let y = top;
+    if (this.tab === 0) this.drawGeneral(ui, y);else if (this.tab === 1) y = this.drawItems(ui, y);else this.drawMobs(ui, y);
+    c.restore();
+    // (a bar on the right when the list goes past the box)
+    if (this.maxScroll > 0) {
+      const h = a.h - 4,
+        bh = Math.max(14, Math.round(h * a.h / (a.h + this.maxScroll))),
+        f = clamp(this.scroll / this.maxScroll, 0, 1);
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      c.fillRect(a.x + a.w - 4, a.y + 2, 3, h);
+      c.fillStyle = 'rgba(255,255,255,0.55)';
+      c.fillRect(a.x + a.w - 4, a.y + 2 + Math.round((h - bh) * f), 3, bh);
+    }
+    // (what the tab is: vanilla says how many are listed)
+    if (this.tab === 1) Font.center(c, fitText('共 ' + this.rows.length + ' 种物品 · 点表头可按那一列排序', ui.w - 8), ui.w / 2, ui.h - 40, '#909090');else if (this.tab === 2) Font.center(c, fitText('共 ' + this.rows.length + ' 种生物', ui.w - 8), ui.w / 2, ui.h - 40, '#909090');
+  }
+  // 通用: two columns of "name ..... value" (vanilla's own layout)
+  drawGeneral(ui, y) {
+    const c = ui.ctx,
+      a = this.area,
+      half = Math.ceil(this.rows.length / 2);
+    this.rows.forEach((row, i) => {
+      const col = i < half ? 0 : 1,
+        k = i % half;
+      const x = a.x + 6 + col * Math.floor(a.w / 2),
+        w = Math.floor(a.w / 2) - 12,
+        yy = y + k * row.h;
+      if (yy + row.h < a.y || yy > a.y + a.h) return;
+      const name = fitText(row.r.name, w - 54);
+      Font.draw(c, name, x, yy, '#D8D8D8');
+      const t = row.r.text,
+        tw = Font.width(t);
+      Font.draw(c, t, x + w - tw, yy, row.r.value ? '#FFFF55' : '#707070');
     });
   }
+  // 物品: a header row that sorts, then one line an item
+  drawItems(ui, y) {
+    const c = ui.ctx,
+      a = this.area,
+      x0 = a.x + 4,
+      nameW = Math.max(70, Math.floor(a.w * 0.42)),
+      cols = STAT_ITEM_TYPES,
+      colW = Math.max(28, Math.floor((a.w - nameW - 12) / cols.length));
+    // the header (kept for the click test)
+    this.headerCols = [];
+    Font.draw(c, '物品', x0 + 20, y, '#FFFFFF');
+    cols.forEach((t, i) => {
+      const x = x0 + nameW + i * colW,
+        on = this.sortCol === t;
+      const label = fitText(STAT_TYPE_CN[t], colW - 2);
+      Font.draw(c, label, x + colW - Font.width(label) - 2, y, on ? '#FFFFFF' : '#909090');
+      if (on) {
+        c.fillStyle = 'rgba(255,255,255,0.25)';
+        c.fillRect(x + colW - Font.width(label) - 4, y + 9, Font.width(label) + 2, 1);
+      }
+      this.headerCols.push({
+        x,
+        y: y - 2,
+        w: colW,
+        h: 12,
+        col: t
+      });
+    });
+    let yy = y + 13;
+    c.fillStyle = 'rgba(255,255,255,0.14)';
+    c.fillRect(a.x + 4, yy - 3, a.w - 8, 1);
+    for (const row of this.rows) {
+      const r = row.r;
+      if (yy + row.h < a.y - 12 || yy > a.y + a.h + 12) {
+        yy += row.h;
+        continue;
+      }
+      ui.drawItem({
+        id: r.id,
+        count: 1
+      }, x0, yy - 2);
+      Font.draw(c, fitText(r.name, nameW - 22), x0 + 20, yy, '#D8D8D8');
+      cols.forEach((t, i) => {
+        const v = r[t] || 0;
+        if (!v) return;
+        const x = x0 + nameW + i * colW,
+          s = Stats.fmt(v);
+        Font.draw(c, s, x + colW - Font.width(s) - 2, yy, '#FFFF55');
+      });
+      yy += row.h;
+    }
+    return yy;
+  }
+  // 生物: killed / killed by
+  drawMobs(ui, y) {
+    const c = ui.ctx,
+      a = this.area,
+      x0 = a.x + 6,
+      nameW = a.w - 100;
+    Font.draw(c, '生物', x0, y, '#FFFFFF');
+    const k1 = '击杀',
+      k2 = '被击杀';
+    Font.draw(c, k2, x0 + a.w - 8 - Font.width(k2) - 2, y, '#909090');
+    Font.draw(c, k1, x0 + a.w - 8 - 44 - Font.width(k1) - 2, y, '#909090');
+    let yy = y + 13;
+    c.fillStyle = 'rgba(255,255,255,0.14)';
+    c.fillRect(a.x + 4, yy - 3, a.w - 8, 1);
+    for (const row of this.rows) {
+      const r = row.r;
+      if (yy + row.h < a.y - 12 || yy > a.y + a.h + 12) {
+        yy += row.h;
+        continue;
+      }
+      Font.draw(c, fitText(r.name, nameW), x0, yy, '#D8D8D8');
+      const s1 = r.killed ? Stats.fmt(r.killed) : '',
+        s2 = r.killed_by ? Stats.fmt(r.killed_by) : '';
+      if (s1) Font.draw(c, s1, x0 + a.w - 8 - 44 - Font.width(s1) - 2, yy, '#FFFF55');
+      if (s2) Font.draw(c, s2, x0 + a.w - 8 - Font.width(s2) - 2, yy, '#FF8080');
+      yy += row.h;
+    }
+    return yy;
+  }
   onEsc() {
-    this.game.ui.open(this.parent);
+    this.back();
   }
 }
 class DeathScreen extends MenuScreen {

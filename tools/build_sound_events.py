@@ -25,11 +25,13 @@ def collect():
     if not (os.path.isfile(sj_path) and os.path.isdir(sfx)):
         return None, None, None
     sj = json.load(open(sj_path, encoding="utf-8"))
-    have = set()
+    # 音效是 m4a；背景音乐是官方 original 的 ogg（tools/fetch_music.py），两种都算"有文件"
+    have = {}
     for root, _, fs in os.walk(sfx):
         for f in fs:
-            if f.endswith(".m4a"):
-                have.add(os.path.relpath(os.path.join(root, f), sfx)[:-4].replace(os.sep, "/"))
+            if f.endswith(".m4a") or f.endswith(".ogg"):
+                nm = os.path.relpath(os.path.join(root, f), sfx)[:-4].replace(os.sep, "/")
+                have.setdefault(nm, os.path.splitext(f)[1])
     events, used = {}, set()
     for ev, d in sj.items():
         lst = []
@@ -68,13 +70,14 @@ def copy_files(used, sfx, out_dir):
         shutil.rmtree(dst)
     n = 0
     for name in used:
-        src = os.path.join(sfx, name + ".m4a")
-        if not os.path.isfile(src):
-            continue
-        d = os.path.join(dst, os.path.dirname(name))
-        os.makedirs(d, exist_ok=True)
-        shutil.copyfile(src, os.path.join(dst, name + ".m4a"))
-        n += 1
+        for ext in (".m4a", ".ogg"):
+            src = os.path.join(sfx, name + ext)
+            if not os.path.isfile(src):
+                continue
+            d = os.path.join(dst, os.path.dirname(name))
+            os.makedirs(d, exist_ok=True)
+            shutil.copyfile(src, os.path.join(dst, name + ext))
+            n += 1
     return n
 
 

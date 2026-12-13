@@ -2,8 +2,8 @@
 
 // ---------------------------------------------------------------------------
 // Local rooms (multiplayer/ROOMS_TODO.md 房间政策「本地房间」): the host plays its own single-player world and up to
-// 3 friends join it over WebRTC (the room service only does the matchmaking: multiplayer/rooms/p2p.js; with a TURN
-// relay configured every connection goes through it, so nobody sees another player's address).
+// 3 friends join it over WebRTC (the room service only does the matchmaking: multiplayer/rooms/p2p.js; the connection
+// is direct - STUN hole punching - the user asked for the TURN relay setting to be removed).
 // A guest runs the normal game on a world of the same seed - generation is deterministic - and only what is shared
 // travels: the chunks the host's world changed (asked for when the guest needs them), every block change both ways,
 // chests / furnaces / other block entities (both ways, the newest wins), the host's mobs, dropped items and orbs
@@ -202,15 +202,11 @@ const p2pRoomCode = () => {
 };
 
 // 默认 ICE：Cloudflare 的 STUN 国内直连可用（实测 3478/443 都通，google 的常常超时）。
-// TURN 由用户在「联机 → 中继」里填，存在 localStorage 的 mcjs-turn。
+// 用户要求去掉中继（TURN）：不再从 localStorage.mcjs-turn 读中继服务器，只用 STUN 打洞直连。
 const p2pIce = () => {
   const list = [{
     urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302']
   }];
-  try {
-    const t = JSON.parse(localStorage.getItem('mcjs-turn') || '[]');
-    if (Array.isArray(t)) for (const x of t) if (x && x.urls) list.push(x);
-  } catch (e) {}
   return {
     iceServers: list,
     // ntfy 信令：等 ICE 收集完再把整份 SDP 一次发出去。
@@ -220,16 +216,7 @@ const p2pIce = () => {
   };
 };
 
-// 中继（TURN）：双方都在手机流量后面（对称 NAT）时，打洞常常失败，需要一台服务器转发。
-// 存在 localStorage 的 mcjs-turn 里，形如 [{urls:['turn:x:3478'],username:'u',credential:'p'}]
-const p2pTurn = () => {
-  try {
-    const t = JSON.parse(localStorage.getItem('mcjs-turn') || '[]');
-    return Array.isArray(t) ? t.filter(x => x && x.urls) : [];
-  } catch (e) {
-    return [];
-  }
-};
+// 中继（TURN）设置已按用户要求删除：不再读写 localStorage.mcjs-turn。
 
 class NtfySignal {
   constructor(code, me) {
@@ -2067,7 +2054,8 @@ class LocalRoomScreen extends FormScreen {
     this.pauses = false;
     this.titleY = 8;
     this.code = p2pRoomCode();
-    this.net = location.protocol === 'https:'; // 线上页面没有本地信令，默认开跨网络
+    // 用户要求去掉「同一 WiFi」模式（和「同一 WiFi 加入」一起删）：房间一律走跨网络信令，
+    // 同一个 WiFi 下也照样能连，只是多经一次 ntfy.sh 换信令。
     this.busy = false;
     const fps = game.fps || 0,
       mem = navigator.deviceMemory || 8;
@@ -2081,24 +2069,12 @@ class LocalRoomScreen extends FormScreen {
     this.widgets = [{
       x: cx - 100,
       y: u.h - 54,
-      w: 98,
+      w: 200,
       h: 20,
       gold: true,
       label: () => this.busy ? '正在开房间…' : '我知道了，开房间',
       enabled: !this.busy,
       onClick: () => this.submit()
-    }, {
-      x: cx + 2,
-      y: u.h - 54,
-      w: 98,
-      h: 20,
-      label: () => this.net ? '跨网络：开' : '同一 WiFi',
-      gold: this.net,
-      tip: ['跨网络：信令走 ntfy.sh（零注册），朋友在任何网络、用手机也能连', '同一 WiFi：信令用本机 start.bat，只有同一个局域网能连，但延迟更低'],
-      onClick: () => {
-        this.net = !this.net;
-        this.layout();
-      }
     }, {
       x: cx - 100,
       y: u.h - 28,
@@ -2118,13 +2094,13 @@ class LocalRoomScreen extends FormScreen {
     this.busy = true;
     this.say('正在开房间…');
     this.layout();
-    const h = new LocalHost(g, this.code, this.net);
+    const h = new LocalHost(g, this.code, true);
     try {
       await h.open();
       g.p2pHost = h;
       g.ui.hideInput();
       g.ui.close();
-      g.ui.message(this.net ? `跨网络房间已经开好：房间码 ${this.code} —— 发给朋友，他们在「多人游戏」里选「跨网络加入」输进去就行（任何网络都可以，不用连同一个 WiFi）` : `本地房间已经开好：邀请码 ${this.code}（暂停 → 本地房间 可以复制邀请、查看在场的人）`, '#55FF55');
+      g.ui.message(`跨网络房间已经开好：房间码 ${this.code} —— 发给朋友，他们在「多人游戏」里选「跨网络加入」输进去就行（任何网络都可以，不用连同一个 WiFi）`, '#55FF55');
       Telemetry.count && Telemetry.count('p2p_host');
     } catch (e) {
       this.busy = false;
@@ -2150,7 +2126,7 @@ class LocalRoomScreen extends FormScreen {
         y += 10;
       }
     }
-    if (this.net) Font.center(c, fitText('跨网络房间：信令走 ntfy.sh，世界还是跑在你这台设备上', ui.w - 8), cx, 112, '#55FF55');
+    Font.center(c, fitText('跨网络房间：信令走 ntfy.sh，世界还是跑在你这台设备上', ui.w - 8), cx, 112, '#55FF55');
     if (this.weak) Font.center(c, fitText(TouchDevice.kind === 'phone' ? '在手机上开房间不太推荐：发热和后台断开都很常见（两边都要把页面放在前台）' : '你的设备现在帧率偏低，不太推荐开本地房间', ui.w - 8), cx, 124, '#FF8080');
     this.drawFields(ui);
   }
@@ -2338,17 +2314,10 @@ class LocalLobbyScreen extends FormScreen {
       label: () => this.busy ? '正在连接…' : '跨网络加入',
       enabled: !this.busy,
       tip: ['任何网络都能连：两个手机各用流量也可以（信令走 ntfy.sh，零注册）'],
-      onClick: () => this.join(true)
+      onClick: () => this.join()
     }, {
+      // 用户要求去掉「同一 WiFi 加入」和「中继设置」：只留跨网络加入，同一个 WiFi 下也能连
       x: cx - 150,
-      y: 84,
-      w: 148,
-      h: 20,
-      label: '同一 WiFi 加入',
-      tip: ['信令用本机 start.bat 起的服务，只有连同一个路由器才能连，延迟更低'],
-      onClick: () => this.join(false)
-    }, {
-      x: cx + 2,
       y: 84,
       w: 148,
       h: 20,
@@ -2356,17 +2325,8 @@ class LocalLobbyScreen extends FormScreen {
       tip: ['开房间要用你自己的世界：先进入一个世界，再从暂停菜单点「开房间」'],
       onClick: () => this.host()
     }, {
-      x: cx - 150,
-      y: 112,
-      w: 148,
-      h: 20,
-      gold: p2pTurn().length > 0,
-      label: () => p2pTurn().length ? '中继：已配置' : '中继设置…',
-      tip: ['双方都在手机流量后面时，打洞可能失败：填一台 TURN 中继服务器就一定能连上', '格式：turn:主机:3478|用户名|密码（多个地址用英文逗号隔开）'],
-      onClick: () => this.askTurn()
-    }, {
       x: cx + 2,
-      y: 112,
+      y: 84,
       w: 148,
       h: 20,
       label: '返回',
@@ -2377,7 +2337,7 @@ class LocalLobbyScreen extends FormScreen {
     }];
     this.focus('code');
   }
-  join(net) {
+  join() {
     const g = this.game,
       code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
     if (code.length < 6) {
@@ -2387,53 +2347,10 @@ class LocalLobbyScreen extends FormScreen {
     }
     g.settings.netName = this.name();
     g.saveSettings();
-    joinLocalRoom(g, code, this, net);
-  }
-  // 中继（TURN）设置：一行文本，写进 localStorage.mcjs-turn
-  askTurn() {
-    const g = this.game,
-      cur = p2pTurn()[0];
-    const inp = document.createElement('input');
-    inp.type = 'text';
-    inp.placeholder = 'turn:你的服务器:3478|用户名|密码';
-    if (cur) inp.value = (Array.isArray(cur.urls) ? cur.urls.join(',') : cur.urls) + '|' + (cur.username || '') + '|' + (cur.credential || '');
-    let done = false;
-    const finish = save => {
-      if (done) return;
-      done = true;
-      const v = String(inp.value || '').trim();
-      try {
-        if (save && v) {
-          const parts = v.split('|'),
-            urls = parts[0].split(',').map(x => x.trim()).filter(Boolean),
-            user = (parts[1] || '').trim(),
-            pass = (parts[2] || '').trim();
-          if (!urls.length || !/^(turn|turns):/.test(urls[0])) {
-            this.say('地址要以 turn: 或 turns: 开头', true);
-            done = false;
-            return;
-          }
-          localStorage.setItem('mcjs-turn', JSON.stringify([{ urls, username: user, credential: pass }]));
-          this.say('中继已保存：' + urls[0] + '（下次开 / 进房间生效）');
-        } else if (!save) {
-          this.say('已清除中继设置');
-        }
-      } catch (e) {
-        this.say('保存失败：' + e.message, true);
-      }
-      g.ui.hideInput();
-      this.layout();
-    };
-    inp.style.cssText = 'position:fixed;left:-9999px;top:0';
-    inp.onchange = () => finish(true);
-    inp.onblur = () => finish(true);
-    document.body.appendChild(inp);
-    inp.focus();
-    inp.select();
-    this.say('填 TURN 服务器（turn:主机:3478|用户名|密码），回车保存；留空回车＝清除');
+    joinLocalRoom(g, code, this, true);
   }
   host() {
-    this.say('开房间要用你的世界：先玩单人游戏，进入世界后按 Esc，点「开房间」；那里可以选「跨网络」');
+    this.say('开房间要用你的世界：先玩单人游戏，进入世界后按 Esc，点「开房间」');
   }
   askSignal() {
     const g = this.game,
@@ -2473,7 +2390,7 @@ class LocalLobbyScreen extends FormScreen {
     this.drawFields(ui);
     this.note = nt;
     Font.center(c, fitText('以「' + this.name() + '」加入 · 名字在 选项 → 名字 里改', ui.w - 8), cx, 142, '#A0A0A0');
-    Font.center(c, fitText('跨网络：任何网络都能连，两个手机各用流量也行 · 同一 WiFi：更快', ui.w - 8), cx, 156, '#808080');
+    Font.center(c, fitText('跨网络：任何网络都能连，两个手机各用流量也行（信令走 ntfy.sh，零注册）', ui.w - 8), cx, 156, '#808080');
     Font.center(c, fitText('房间里的世界在房主的设备上运行，最多 4 人；房主退出房间就散了', ui.w - 8), cx, 170, '#A0A0A0');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, 218, this.noteColor);
   }

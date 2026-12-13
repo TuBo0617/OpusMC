@@ -304,6 +304,66 @@ def strip_room_override(page):
     return page, 1
 
 
+# 离线包外壳里这一行让 mods.js 把 6 个模组一股脑设为 active（"离线包：全装"），
+# 于是「创建新的世界」里勾选/取消模组全不生效。模组脚本段（src/misc/mods_data.js、
+# mods_code.js，由 tools/mods_offline_repack.py 生成）改成按 Mods.stage 加载后，
+# 这一行必须摘掉，否则 stage() 还是会被它短路。
+OFFLINE_MODS_LINE = re.compile(r"window\.__OFFLINE_MODS\s*=\s*\[[^\]]*\]\s*;?")
+
+
+def strip_offline_mods(page):
+    page, n = OFFLINE_MODS_LINE.subn("", page)
+    return page, n
+
+
+# gen worker 的 importScripts 清单写死了 7 个模组的 data.js：这样不管这个世界选了
+# 哪些模组，worker 都全装。改成按本页的 Mods.active 取（内容在 __MODFILES 里，
+# 由 misc 段的表提供）。
+GEN_WORKER_LIST = re.compile(
+    r'for \(var i = 0; i < \[[^\]]*\]\.length; i\+\+\) \{\s*'
+    r'var k = \[[^\]]*\]\[i\];',
+    re.S,
+)
+GEN_WORKER_REPL = (
+    'var list = ["worldgen_data.js", "blockdata.js", "modapi.js", "worldgen.js", '
+    '"structures_data.js", "structgen.js", "structtypes.js"];\n'
+    '    if (window.Mods && Mods.active) for (var j = 0; j < Mods.active.length; j++) '
+    'list.push("mods/" + Mods.active[j] + "/data.js");\n'
+    '    for (var i = 0; i < list.length; i++) {\n'
+    '    var k = list[i];'
+)
+
+
+def patch_gen_worker_list(page):
+    page, n = GEN_WORKER_LIST.subn(GEN_WORKER_REPL, page)
+    return page, n
+
+
+# 「OpusMC 用户模组」两段（数据段/代码段）把 __BUILTIN_MODS + localStorage 里
+# 玩家导入的模组一股脑全部 eval：沉浸盔甲（不在模组索引里）保持全装没问题，但
+# 幸运方块（索引里的可选模组）也得按选择来。在合并清单后加一道过滤：
+# 不在索引里的照常全装，在索引里的只有这个世界选中时才装。
+USERMOD_CONCAT = (
+    "  try { list = list.concat(JSON.parse(localStorage.getItem('OpusMC-usermods') || '[]') || []); } catch (e) {}"
+)
+USERMOD_FILTER = USERMOD_CONCAT + (
+    "\n"
+    "  // 离线包按选择加载：索引里的可选模组只在 Mods.active 里才装；\n"
+    "  // 不在索引里的（沉浸盔甲、玩家自己导入的）保持全装\n"
+    "  try {\n"
+    "    var ix = (window.__MODINDEX || {}).mods || [], ids = {};\n"
+    "    for (var q = 0; q < ix.length; q++) ids[ix[q].id] = 1;\n"
+    "    list = list.filter(function (m) { return !ids[m.id] || (window.Mods && Mods.active || []).indexOf(m.id) >= 0; });\n"
+    "  } catch (e) {}"
+)
+
+
+def patch_usermod_loaders(page):
+    page, n = page.replace(USERMOD_CONCAT, USERMOD_FILTER), page.count(USERMOD_CONCAT)
+    return page, n
+
+
+
 def build(page):
     markers = list(MARKER.finditer(page))
     # 外壳来源不同，段数会不同：上游 v1.0.0 的整页还带着 shareholders.js（104 段），
@@ -375,6 +435,18 @@ def main():
     page, n_room = strip_room_override(page)
     if n_room:
         log("已摘掉外壳里强制指向上游服务器的补丁（%d 处）" % n_room)
+
+    page, n = strip_offline_mods(page)
+    if n:
+        log("已摘掉外壳的 __OFFLINE_MODS（%d 处）：模组改按世界选择加载" % n)
+
+    page, n = patch_gen_worker_list(page)
+    if n:
+        log("gen worker 的模组清单改为按 Mods.active 取（%d 处）" % n)
+
+    page, n = patch_usermod_loaders(page)
+    if n:
+        log("用户模组加载器加了按选择过滤（%d 处）" % n)
 
     page, n_snd = fix_sound_bases(page)
     if n_snd:
