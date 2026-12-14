@@ -231,21 +231,32 @@ UI.prototype.toGui = function (ev) {
     return [cx * k, cy * k];
   };
   // (touches: the ids of all the fingers down - touch.js prune)
-  const turn = e => ({
-    target: e.target,
-    preventDefault: () => e.preventDefault(),
-    touches: e.touches ? [...e.touches].map(t => ({
-      identifier: t.identifier
-    })) : null,
-    changedTouches: [...e.changedTouches].map(t => {
+  // （不用展开运算符：个别旧 WebView 的 TouchList 不可迭代，一展开就在触摸分发前抛异常，所有按键都没反应）
+  const turn = e => {
+    let touches = null;
+    if (e.touches) {
+      touches = [];
+      for (let i = 0; i < e.touches.length; i++) touches.push({
+        identifier: e.touches[i].identifier
+      });
+    }
+    const changedTouches = [];
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
       const [x, y] = Stage.toStage(t.clientX, t.clientY);
-      return {
+      changedTouches.push({
         identifier: t.identifier,
         clientX: x,
         clientY: y
-      };
-    })
-  });
+      });
+    }
+    return {
+      target: e.target,
+      preventDefault: () => e.preventDefault(),
+      touches: touches,
+      changedTouches: changedTouches
+    };
+  };
   for (const k of ['onStart', 'onMove']) {
     const f = P[k];
     P[k] = function (e) {

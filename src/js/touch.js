@@ -140,7 +140,8 @@ class TouchControls {
     try {
       Sound.init();
     } catch (e) {}
-    for (const ct of e.changedTouches) {
+    for (let ci = 0; ci < e.changedTouches.length; ci++) {
+      const ct = e.changedTouches[ci];
       const [x, y] = this.gui(ct.clientX, ct.clientY);
       const s = {
         sx: ct.clientX,
@@ -172,7 +173,7 @@ class TouchControls {
   prune(e) {
     if (!e.touches || !this.t.size) return;
     const live = new Set();
-    for (const ct of e.touches) live.add(ct.identifier);
+    for (let ti = 0; ti < e.touches.length; ti++) live.add(e.touches[ti].identifier);
     for (const [id, s] of [...this.t]) if (!live.has(id)) {
       this.t.delete(id);
       this.endTouch(s, true);
@@ -181,7 +182,8 @@ class TouchControls {
   onMove(e) {
     this.prune(e);
     let mine = false;
-    for (const ct of e.changedTouches) {
+    for (let ci = 0; ci < e.changedTouches.length; ci++) {
+      const ct = e.changedTouches[ci];
       const s = this.t.get(ct.identifier);
       if (!s) continue;
       mine = true;
@@ -198,7 +200,8 @@ class TouchControls {
   onEnd(e, cancel) {
     let mine = false;
     this.ui.lastTouch = performance.now();
-    for (const ct of e.changedTouches) {
+    for (let ci = 0; ci < e.changedTouches.length; ci++) {
+      const ct = e.changedTouches[ci];
       const s = this.t.get(ct.identifier);
       if (!s) continue;
       mine = true;

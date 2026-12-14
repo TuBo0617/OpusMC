@@ -180,12 +180,32 @@
   } catch (e) {}
 
   // ---- 包体地址：构建时生成的 payload.src.js 给出 CDN 上的带哈希地址，取不到就同源 ----
-  var SOURCES = (function () {
+  var SOURCES = ['payload.bin'], VERSION = 'local';
+  function applySrcConfig() {
     var s = window.PAYLOAD_SRC;
-    if (s && s.urls && s.urls.length) return s.urls.slice();
-    return ['payload.bin'];
-  })();
-  var VERSION = (window.PAYLOAD_SRC && window.PAYLOAD_SRC.ver) || 'local';
+    SOURCES = s && s.urls && s.urls.length ? s.urls.slice() : ['payload.bin'];
+    VERSION = (s && s.ver) || 'local';
+    var v = document.getElementById('ver');
+    if (v) v.textContent = 'OpusMC · 网页版' + (s && s.ver ? ' · ' + s.ver : '');
+  }
+  applySrcConfig();
+  // 浏览器可能把旧版 payload.src.js 缓存住（GitHub Pages 是 max-age=600）：加载前再取一次 no-store，
+  // 拿到新版本号后 Cache Storage 的 key 跟着变，会下载新包，而不是继续跑缓存里的旧包。
+  async function refreshSrcConfig() {
+    try {
+      var r = await fetch('payload.src.js', { cache: 'no-store' });
+      if (!r.ok) return;
+      var t = await r.text();
+      if (!t || t.length > 65536) return;
+      var mv = /ver\s*:\s*"([^"]+)"/.exec(t);
+      var mu = /urls\s*:\s*\[([\s\S]*?)\]/.exec(t);
+      if (!mv) return;
+      var urls = [], m, re = /"([^"]+)"/g;
+      if (mu) while ((m = re.exec(mu[1]))) urls.push(m[1]);
+      window.PAYLOAD_SRC = { ver: mv[1], urls: urls };
+      applySrcConfig();
+    } catch (e) {}
+  }
 
   // ---- 本地缓存：下载过一次就存在 Cache Storage 里，刷新/重开直接用本地的 ----
   var CACHE = 'opusmc-payload';
@@ -335,6 +355,7 @@
     try {
       setPhase('正在读取资源', '');
       setPct(4);
+      await refreshSrcConfig();
       var buf = await cachedPayload();
       var fresh = false;
       if (buf && buf.length > 2) {
