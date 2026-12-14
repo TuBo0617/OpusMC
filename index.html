@@ -52,16 +52,18 @@
   .err button:active{transform:translateY(1px)}
   #ver{position:fixed;left:8px;bottom:6px;font-size:10.5px;color:#5c5c5c;letter-spacing:.04em;z-index:1}
   noscript{display:block;padding:24px;text-align:center;color:#ffb4b4}
-  /* 竖屏：整个画面让位给一句提示（游戏是横屏的） */
-  #rotate{display:none;position:fixed;inset:0;z-index:50;background:var(--bg);color:#ddd;
-    flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
-  #rotate .phone{width:34px;height:58px;border:2px solid #8a8a8a;border-radius:6px;
+  /* 竖屏：底部一条提示（加载器照常显示进度——游戏自己也支持竖着拿用 CSS 旋转画面，不再把整屏遮住） */
+  #rotate{display:none;position:fixed;left:0;right:0;bottom:0;z-index:50;color:#ddd;
+    background:rgba(14,14,14,.94);border-top:1px solid rgba(255,255,255,.12);
+    align-items:center;justify-content:center;gap:8px;text-align:center;padding:9px 14px}
+  #rotate .phone{width:16px;height:26px;flex:none;border:1.5px solid #8a8a8a;border-radius:3px;
     animation:tilt 1.6s ease-in-out infinite}
-  #rotate p{margin:0;font-size:13px;color:var(--dim);letter-spacing:.06em}
+  #rotate p{margin:0;font-size:12px;color:var(--dim);letter-spacing:.04em}
   @keyframes tilt{0%,40%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
   @media (orientation:portrait),(max-aspect-ratio:4/3){
     #rotate{display:flex}
-    #app,#ver,#bg{display:none !important}
+    #app{padding-bottom:56px}
+    #ver{bottom:44px}
   }
   @media (prefers-reduced-motion:reduce){
     #track>i{transition:none}
@@ -84,7 +86,7 @@
   </div>
 </main>
 <div id="ver">OpusMC · 网页版</div>
-<div id="rotate"><div class="phone"></div><p>请把手机横过来：OpusMC 是横屏游戏</p></div>
+<div id="rotate"><div class="phone"></div><p>横屏游玩体验更佳：请把手机横过来</p></div>
 <noscript>需要启用 JavaScript 才能加载 OpusMC。</noscript>
 <!-- 构建生成：包体在 CDN 上的地址（不存在时自动退回同源 payload.bin） -->
 <script src="payload.src.js"></script>
@@ -127,6 +129,49 @@
     return out;
   }
 
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  // 整页解压后约 52 MB。不再先 join 成 52 MB 的 Uint8Array 再 decode 成 5500 万字的字符串
+  // （那会在加载器里多出 150~200 MB 峰值，32 位/低内存电脑上浏览器会直接 OOM 崩溃）；
+  // 改成一边解压一边解码、按块写进新文档，整页只在浏览器解析器里存在一份。
+  var opened = false;
+  function errorPage(message) {
+    try {
+      document.open();
+      document.write('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>OpusMC · 加载失败</title><style>' +
+        'html,body{margin:0;height:100%;background:#0e0e0e;color:#eee;font-family:system-ui,sans-serif}' +
+        'body{display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}' +
+        'h1{font-size:16px;margin:0 0 10px;color:#ff9e9e}p{margin:0;font-size:13px;line-height:1.7;color:#e7c9c9;word-break:break-word}' +
+        'button{margin-top:16px;padding:7px 24px;border:1px solid #6a6a6a;background:#2a2a2a;color:#eee;font:inherit;font-size:13px;cursor:pointer}' +
+        '</style></head><body><div><h1>加载失败</h1><p>' + esc(message) + '</p>' +
+        '<button onclick="location.reload()">重试</button></div></body></html>');
+      document.close();
+    } catch (e) {}
+  }
+  async function writeStream(stream) {
+    var reader = stream.getReader(), dec = new TextDecoder('utf-8'), sample = '';
+    document.open();
+    opened = true;
+    while (true) {
+      var step = await reader.read();
+      if (step.done) break;
+      var text = dec.decode(step.value, { stream: true });
+      if (!text) continue;
+      if (sample.length < 4096) sample += text.slice(0, 4096 - sample.length);
+      document.write(text);
+    }
+    var tail = dec.decode();
+    if (tail) document.write(tail);
+    if (sample.indexOf('<html') < 0 && sample.indexOf('<HTML') < 0) throw new Error('页面数据格式不正确');
+    document.close();
+  }
+
   // 进 Toy 容器时请求横屏 + 沉浸（和游戏里 mobile.js 做的一样），失败不影响加载
   try {
     if (window.toy && toy.setContainerMode) {
@@ -153,7 +198,7 @@
       return hit ? hit.arrayBuffer().then(function (ab) { return new Uint8Array(ab); }) : null;
     }).catch(function () { return null; });
   }
-  function storePayload(buf) {
+  function storePayload(blob) {
     if (!self.caches) return Promise.resolve();
     return caches.open(CACHE).then(function (c) {
       return c.keys().then(function (keys) {
@@ -162,7 +207,7 @@
           return k.url === cacheKey() ? null : c.delete(k);
         }));
       }).then(function () {
-        return c.put(cacheKey(), new Response(buf, {
+        return c.put(cacheKey(), new Response(blob, {
           headers: { 'Content-Type': 'application/octet-stream' }
         }));
       });
@@ -291,6 +336,7 @@
       setPhase('正在读取资源', '');
       setPct(4);
       var buf = await cachedPayload();
+      var fresh = false;
       if (buf && buf.length > 2) {
         setPct(62);
         setPhase('正在读取本地资源', kb(buf.length) + ' · 已存在本机，不用重新下载');
@@ -299,8 +345,13 @@
         var lastErr = null;
         for (var si = 0; si < SOURCES.length; si++) {
           setPhase(si === 0 ? '正在下载资源' : '换一个下载源', '');
+          var lastProg = 0;
           try {
             buf = await fetchPayload(SOURCES[si], function (got, total) {
+              // 进度条按 ~8 帧一次更新就够：每块都写 DOM 会在低端机上把主线程拖慢
+              var now = performance.now();
+              if (now - lastProg < 120) return;
+              lastProg = now;
               var p = total ? 4 + (got / total) * 58 : Math.min(58, 8 + Math.log(1 + got / 1048576) * 11);
               setPct(p);
               setPhase('正在下载资源', kb(got) + (total ? ' / ' + kb(total) : ''));
@@ -315,44 +366,31 @@
         }
         if (!buf) throw new Error('资源下载失败（' + (lastErr && lastErr.message ? lastErr.message : '未知错误') + '）');
         setPct(62);
-        storePayload(buf);   // 存一份到本机，下次直接用（不等待）
+        fresh = true;
       }
 
       setPhase('正在解压资源', '');
       setPct(64);
-      if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
-        var packed = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-        var ds = packed.getReader(), out = [], made = 0, lastShown = 0;
-        while (true) {
-          var chunk = await ds.read();
-          if (chunk.done) break;
-          out.push(chunk.value);
-          made += chunk.value.length;
-          if (made - lastShown > 4 * 1048576) {
-            lastShown = made;
-            setPhase('正在解压资源', '已解压 ' + kb(made));
-            setPct(Math.min(92, 64 + (made / 52428800) * 26));
-          }
-        }
-        buf = join(out);
-        out = null;
-      }
+      var gz = buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+      // Blob 固化下载到的压缩包（之后缓存和流式解压都用它，不再复制原始缓冲）
+      var blob = new Blob([buf]);
+      buf = null;
+      if (fresh) storePayload(blob);   // 存一份到本机，下次直接用（不等待）
+      var stream = blob.stream();
+      if (gz) stream = stream.pipeThrough(new DecompressionStream('gzip'));
 
       setPct(96);
       setPhase('正在构建地形', '');
-      var html = new TextDecoder('utf-8').decode(buf);
-      if (html.indexOf('<html') < 0) throw new Error('页面数据格式不正确');
-      setPct(100);
-      setPhase('正在进入世界', '');
       await new Promise(function (r) { setTimeout(r, 140); });
       app.style.transition = 'opacity .16s linear';
       app.style.opacity = '0';
       await new Promise(function (r) { setTimeout(r, 170); });
-      document.open();
-      document.write(html);
-      document.close();
+      setPct(100);
+      setPhase('正在进入世界', '');
+      await writeStream(stream);
     } catch (e) {
-      fail(String(e && e.message ? e.message : e));
+      var msg = String(e && e.message ? e.message : e);
+      if (opened) errorPage(msg); else fail(msg);
     }
   })();
 })();

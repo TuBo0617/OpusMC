@@ -455,16 +455,26 @@ Renderer.prototype.playerPreview = function (game, ui, x, y, w, h, opts) {
   return pv.cv;
 };
 window.addEventListener('load', async () => {
+  // （加载器的出错页 / 数据不完整的页面没有画布，不启动游戏）
+  if (!document.getElementById('gl')) return;
   const g = window.game = new Game();
   try {
     await g.init();
   } catch (e) {
     console.error(e);
+    const boot = document.getElementById('boot');
+    if (boot) boot.style.display = 'none';
     const d = document.getElementById('err');
     d.style.display = 'block';
     const msg = String(e && e.message || e);
     // (提示只跟着真正的原因走：以前每个错误后面都挂“请确保已启用 WebGL2 / 硬件加速”，
     //  看起来像硬件问题，把真正的原因盖住了)
     d.textContent = '启动失败：' + msg + (/WebGL/i.test(msg) ? '\n\n请使用最新版 Chrome / Edge / Firefox 浏览器打开，并确保已启用 WebGL2 / 硬件加速。' : '');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '重新加载';
+    retry.style.cssText = 'display:block;margin:18px auto 0;padding:8px 24px;font:inherit;font-size:15px;color:#eee;background:#2a2a2a;border:1px solid #6a6a6a;border-radius:4px;cursor:pointer';
+    retry.onclick = () => location.reload();
+    d.appendChild(retry);
   }
 });

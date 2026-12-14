@@ -128,9 +128,18 @@ class TouchControls {
     ui.lastTouch = performance.now();
     this.prune(e);
     const play = this.playing();
-    if (play && !this.on()) return; // touch controls off: leave the browser's mouse emulation alone
+    if (play && !this.on()) {
+      // 手机 / 平板上「触屏操作」被关掉时，世界里没有任何别的输入方式（连暂停界面都打不开）。
+      // 手指一碰到屏幕就把它重新打开，不再让玩家卡死在存档里。
+      if (TouchDevice.kind !== 'phone' && TouchDevice.kind !== 'tablet') return;
+      if (this.g.settings.touch === false) this.g.settings.touch = true; else this.g.touchAuto = true;
+      this.g.saveSettings();
+      this.g.ui.message('已打开触屏操作（选项 → 控制 → 触屏操作 可改）', '#FFFF55');
+    }
     e.preventDefault();
-    Sound.init();
+    try {
+      Sound.init();
+    } catch (e) {}
     for (const ct of e.changedTouches) {
       const [x, y] = this.gui(ct.clientX, ct.clientY);
       const s = {
@@ -199,7 +208,9 @@ class TouchControls {
     this.prune(e);
     if (!mine) return;
     e.preventDefault();
-    Sound.init();
+    try {
+      Sound.init();
+    } catch (e) {}
     // first tap in touch mode in a world: go fullscreen in landscape, like an app. Not on the first-run screens (it
     // was the very first tap, on the agreement - players on tablets and learning phones: 「一点同意就卡死」, feedback
     // 2026-11-02) and not inside the Bilibili app, whose own container is fullscreen already
@@ -939,11 +950,11 @@ function bindTouch(g) {
   // first start on a phone / tablet: lighter defaults and auto-jump, like Bedrock on touch
   const saved = g.loadSettings();
   // 「用电脑玩」on the first-run screen used to set touch off for good: on a phone no buttons, touching did nothing and
-  // the pause screen kept coming back (feedback 2026-11-01, 262 devices picked it on a phone) - that off becomes the
-  // choice it was, once
-  if (g.settings.touch === false && !g.settings.touchMig && g.settings.onboarded) {
+  // the pause screen kept coming back (feedback 2026-11-01, 262 devices picked it on a phone) - that old off is
+  // cleared once; on a phone / tablet the detected choice (touch on) comes back, on a touch PC it stays the PC choice
+  if (g.settings.touch === false && !g.settings.touchMig) {
     delete g.settings.touch;
-    g.settings.touchPick = 'pc';
+    g.settings.touchPick = TouchDevice.defaultOn ? 'phone' : 'pc';
   }
   if (!g.settings.touchMig) {
     g.settings.touchMig = 1;

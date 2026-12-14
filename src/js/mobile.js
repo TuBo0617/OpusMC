@@ -121,7 +121,9 @@ const Stage = {
           ly = (cy - r.top);
         if (this.rot) {
           // translateX(innerWidth) rotate(90deg)：页面上的 (lx, ly) 还原到舞台 (sx, sy)
-          return [(lx) / kx, (innerHeight - ly) / ky];
+          // 正向映射是 (sx, sy) → (innerWidth - sy, sx)，所以反变换是 sx = ly / ky、sy = 舞台高 - lx / kx
+          // （以前写成 [lx / kx, innerHeight - ly / ky]，竖屏旋转模式下触摸/鼠标全部落到舞台外或错位）
+          return [ly / ky, T - lx / kx];
         }
         return [lx / kx, ly / ky];
       }
