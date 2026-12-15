@@ -52,22 +52,8 @@
   .err button:active{transform:translateY(1px)}
   #ver{position:fixed;left:8px;bottom:6px;font-size:10.5px;color:#5c5c5c;letter-spacing:.04em;z-index:1}
   noscript{display:block;padding:24px;text-align:center;color:#ffb4b4}
-  /* 竖屏：底部一条提示（加载器照常显示进度——游戏自己也支持竖着拿用 CSS 旋转画面，不再把整屏遮住） */
-  #rotate{display:none;position:fixed;left:0;right:0;bottom:0;z-index:50;color:#ddd;
-    background:rgba(14,14,14,.94);border-top:1px solid rgba(255,255,255,.12);
-    align-items:center;justify-content:center;gap:8px;text-align:center;padding:9px 14px}
-  #rotate .phone{width:16px;height:26px;flex:none;border:1.5px solid #8a8a8a;border-radius:3px;
-    animation:tilt 1.6s ease-in-out infinite}
-  #rotate p{margin:0;font-size:12px;color:var(--dim);letter-spacing:.04em}
-  @keyframes tilt{0%,40%{transform:rotate(0)}70%,100%{transform:rotate(90deg)}}
-  @media (orientation:portrait),(max-aspect-ratio:4/3){
-    #rotate{display:flex}
-    #app{padding-bottom:56px}
-    #ver{bottom:44px}
-  }
   @media (prefers-reduced-motion:reduce){
     #track>i{transition:none}
-    #rotate .phone{animation:none}
   }
 </style>
 </head>
@@ -86,7 +72,6 @@
   </div>
 </main>
 <div id="ver">OpusMC · 网页版</div>
-<div id="rotate"><div class="phone"></div><p>横屏游玩体验更佳：请把手机横过来</p></div>
 <noscript>需要启用 JavaScript 才能加载 OpusMC。</noscript>
 <!-- 构建生成：包体在 CDN 上的地址（不存在时自动退回同源 payload.bin） -->
 <script src="payload.src.js"></script>
@@ -353,14 +338,22 @@
       return;
     }
     try {
-      setPhase('正在读取资源', '');
+      setPhase('正在下载资源', '');
       setPct(4);
       await refreshSrcConfig();
       var buf = await cachedPayload();
       var fresh = false;
       if (buf && buf.length > 2) {
-        setPct(62);
-        setPhase('正在读取本地资源', kb(buf.length) + ' · 已存在本机，不用重新下载');
+        // 本地已有缓存也走「正在下载资源」这同一套画面（相同的文字、进度条和字节数）
+        var cachedLen = buf.length, c0 = performance.now();
+        await new Promise(function (resolve) {
+          (function step() {
+            var f = Math.min(1, (performance.now() - c0) / 280);
+            setPct(4 + 58 * f);
+            setPhase('正在下载资源', kb(Math.round(cachedLen * f)) + ' / ' + kb(cachedLen));
+            if (f < 1) setTimeout(step, 30); else resolve();
+          })();
+        });
       } else {
         buf = null;
         var lastErr = null;

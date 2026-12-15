@@ -900,13 +900,6 @@ class TouchControls {
     if (this.spr && (this.sprSig !== sig || this.sprScale !== st.touchScale)) this.spr.clear();
     this.sprSig = sig;
     this.sprScale = st.touchScale;
-    if (ui.h > ui.w) {
-      const t = '横屏游玩体验更佳',
-        w = Font.width(t) + 8;
-      c.fillStyle = 'rgba(0,0,0,0.6)';
-      c.fillRect(Math.floor(ui.w / 2 - w / 2), 2, w, 12);
-      Font.center(c, t, ui.w / 2, 4, '#FFFF55');
-    }
     if (g.state !== 'play') return;
     if (ui.screen) {
       const r = this.closeRect();

@@ -363,6 +363,68 @@ def patch_usermod_loaders(page):
     return page, n
 
 
+# 启动画面（外壳里的蓝底大 Logo 的 #boot）统一成 index.html 下载资源画面那一套深色细条：
+# 纯色深底 + 居中细进度条 + 左上阶段/百分比 + 左下版本字，加载过程中不再跳成另一个风格
+BOOT_CSS_RE = re.compile(r"  #boot \{.*?\n  #bootnote \{[^\n]*\}\n", re.S)
+BOOT_CSS_NEW = (
+    "  #boot { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center;"
+    " justify-content: center; color: #fff;"
+    " background: radial-gradient(120% 90% at 50% 42%, #191919 0%, #101010 55%, #080808 100%);"
+    " font-family: ui-monospace, SFMono-Regular, \"Cascadia Mono\", Menlo, Consolas, \"Microsoft YaHei\", monospace; }\n"
+    "  #bootpanel { width: min(340px, 76vw); display: flex; flex-direction: column; align-items: stretch; gap: 10px; }\n"
+    "  #bootrow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12.5px;"
+    " letter-spacing: .06em; color: #d8d8d8; text-shadow: 1px 1px 0 #000; }\n"
+    "  #bootphase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n"
+    "  #bootpct { color: #9a9a9a; font-variant-numeric: tabular-nums; }\n"
+    "  #bootbar { height: 3px; background: rgba(255,255,255,.16); overflow: hidden; box-shadow: 0 1px 0 rgba(0,0,0,.6); }\n"
+    "  #bootbar i { display: block; height: 100%; width: 0; background: #f2f2f2; transition: width .18s linear; }\n"
+    "  #boottext { font-size: 11.5px; letter-spacing: .04em; color: #7d7d7d; min-height: 1.2em; text-shadow: 1px 1px 0 #000; }\n"
+    "  #bootnote { position: absolute; left: 8px; bottom: 6px; font-size: 10.5px; color: #5c5c5c; letter-spacing: .04em; }\n"
+)
+BOOT_HTML_RE = re.compile(
+    r'<div id="boot"><b>[^<]*</b><div id="bootbar"><i></i></div>'
+    r'<div id="boottext">[^<]*</div><div id="bootnote">[^<]*</div></div>'
+)
+BOOT_HTML_NEW = (
+    '<div id="boot"><div id="bootpanel"><div id="bootrow">'
+    '<span id="bootphase">正在加载资源</span><span id="bootpct">0%</span></div>'
+    '<div id="bootbar"><i></i></div><div id="boottext"></div></div>'
+    '<div id="bootnote">OpusMC · 网页版</div></div>'
+)
+BOOT_JS_VARS_OLD = (
+    "var bar = document.querySelector('#bootbar i'), txt = document.getElementById('boottext'),"
+    " total = 90, got = 0, shown = 0;"
+)
+BOOT_JS_VARS_NEW = (
+    "var bar = document.querySelector('#bootbar i'), txt = document.getElementById('boottext'),"
+    " ph = document.getElementById('bootphase'), pc = document.getElementById('bootpct'),"
+    " total = 90, got = 0, shown = 0;"
+)
+BOOT_JS_TEXT_OLD = (
+    "txt.textContent = (more ? '正在加载… ' : (self.BOOT_STEP || '正在准备世界') + '… ')"
+    " + Math.floor(shown) + '%';"
+)
+BOOT_JS_TEXT_NEW = (
+    "var stp = Math.floor(shown);\n"
+    "      if (pc) pc.textContent = stp + '%';\n"
+    "      if (ph) ph.textContent = more ? '正在下载资源' : (self.BOOT_STEP || '正在准备世界');\n"
+    "      txt.textContent = more ? '正在准备资源 ' + got + ' / ' + all : '';"
+)
+
+
+def patch_boot_screen(page):
+    """把外壳的蓝底大 Logo 启动画面换成和 index.html 下载资源同一套画面。"""
+    page, n1 = BOOT_CSS_RE.subn(lambda m: BOOT_CSS_NEW, page, count=1)
+    page, n2 = BOOT_HTML_RE.subn(lambda m: BOOT_HTML_NEW, page, count=1)
+    n3 = page.count(BOOT_JS_VARS_OLD)
+    if n3:
+        page = page.replace(BOOT_JS_VARS_OLD, BOOT_JS_VARS_NEW, 1)
+    n4 = page.count(BOOT_JS_TEXT_OLD)
+    if n4:
+        page = page.replace(BOOT_JS_TEXT_OLD, BOOT_JS_TEXT_NEW, 1)
+    log("启动画面统一为下载画面风格：CSS %d，HTML %d，脚本变量 %d，文案 %d" % (n1, n2, n3, n4))
+    return page
+
 
 def build(page):
     markers = list(MARKER.finditer(page))
@@ -447,6 +509,8 @@ def main():
     page, n = patch_usermod_loaders(page)
     if n:
         log("用户模组加载器加了按选择过滤（%d 处）" % n)
+
+    page = patch_boot_screen(page)
 
     page, n_snd = fix_sound_bases(page)
     if n_snd:

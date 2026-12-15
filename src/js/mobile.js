@@ -61,8 +61,8 @@ const Stage = {
     this.update();
   },
   want() {
-    const g = typeof game !== 'undefined' && game;
-    return !!g && TouchDevice.kind === 'phone' && g.settings.rotatePortrait !== false && innerHeight > innerWidth * 1.05;
+    // 竖屏不再把整个舞台转 90°：拿着手机竖屏看是横的、没法玩。竖屏按竖屏正常画，横屏按横屏正常画。
+    return false;
   },
   update() {
     if (!this.el) return;
@@ -1254,9 +1254,6 @@ const FpsChoice = {
       s.vibrate = s.vibrate === false;
     }), bt('编辑按钮布局…', () => g.ui.open(new TouchLayoutScreen(g, this))), Object.assign(bt(() => '帧率上限：' + FpsChoice.label(g, s.maxFps), () => FpsChoice.next(g)), {
       tip: ['越高越流畅，但更耗电、手机更热', '自动：90 / 120 Hz 的屏幕上是 60 帧', '手机热到跟不上时会自动降回 60 帧']
-    }), bt(() => '竖着拿手机时旋转画面：' + (s.rotatePortrait === false ? '关' : '开'), () => {
-      s.rotatePortrait = s.rotatePortrait === false;
-      Stage.update();
     })];
   };
 })();
