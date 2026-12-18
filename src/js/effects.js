@@ -130,6 +130,8 @@ Object.assign(Living.prototype, {
     }
     // (vanilla canBeAffected: #ignores_poison_and_regen - the undead)
     if ((key === 'poison' || key === 'regeneration') && this.isUndead()) return;
+    // 26.4 冰冻：着火的生物免疫；亡灵生物（含霜咬）、北极熊和雪傀儡不能获得
+    if (key === 'freezing' && (this.fire > 0 || this.isUndead() || this.type === 'polar_bear' || this.type === 'snow_golem')) return;
     if (key === 'saturation' && this === this.game.player && !this.game.net) {
       this.food = Math.min(20, this.food + amp + 1);
       this.saturation = Math.min(this.food, this.saturation + 2 * (amp + 1));

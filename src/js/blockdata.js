@@ -31678,7 +31678,7 @@ self.BLOCK_TAGS = {
 // ---- 26.4 chiseled_soulshale (added by hand; the jar has no recipes for it) ----
 ;(function () {
   var B = self.BLOCK_DATA || (self.BLOCK_DATA = []);
-  B.push({"key":"chiseled_soulshale","cn":"雕纹灵魂岩","id":2253,"kind":"cube","tex":["chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale"],"modelTint":false,"hardness":2,"sound":"chiseled_soulshale","tool":"pickaxe","needsTool":true});
+  B.push({"key":"chiseled_soul_shale","cn":"雕纹灵魂页岩","id":2253,"kind":"cube","tex":["chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale","chiseled_soulshale"],"modelTint":false,"hardness":2,"sound":"chiseled_soulshale","tool":"pickaxe","needsTool":true});
 })();
 
 

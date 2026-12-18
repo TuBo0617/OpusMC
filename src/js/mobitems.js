@@ -787,7 +787,7 @@ const MOB_BUCKET = {
     // canFreeze: not a spectator, not these types (freeze_immune_entity_types, and Skeleton.canFreeze), nor anyone with
     // leather armor in any armor slot (FREEZE_IMMUNE_WEARABLES, horse armor included); whoever can't freeze thaws even
     // in the snow and takes no freeze damage
-    const immune = this.spectator || /^(stray|polar_bear|snow_golem|wither|skeleton|frostbite)$/.test(this.type) || wearsFreezeImmune(this);
+    const immune = this.spectator || /^(stray|polar_bear|snow_golem|wither|skeleton|frostbite|zombie|husk|drowned)$/.test(this.type) || wearsFreezeImmune(this);
     if (inSnow) {
       this.vel[0] *= 0.9;
       this.vel[2] *= 0.9;

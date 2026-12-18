@@ -27,7 +27,8 @@ const ADVANCEMENTS = {
   farm: ['开始耕作', 'wheat'],
   cook: ['美味佳肴', 'cooked_beef'],
   bow: ['狙击手', 'bow'],
-  sleep: ['甜蜜的梦', 'red_bed']
+  sleep: ['甜蜜的梦', 'red_bed'],
+  ice_ball_kill: ['还掷其身', 'ice_ball']
 };
 const TUTORIAL = [{
   title: '移动',
@@ -75,6 +76,13 @@ const VIS_NONE = new Uint8Array(BLOCKS.length),
 for (const b of BLOCKS) if (b) {
   if (/^(glass|tinted_glass|powder_snow|iron_bars|.*_stained_glass|.*glass_pane|.*copper_bars|.*copper_grate)$/.test(b.key)) VIS_NONE[b.id] = 1;else if (b.fence && b.fence !== 'wall' || /^(soul_sand|mud|snow|cocoa|sea_pickle|pointed_dripstone|sulfur_spike|repeater|comparator|(pale_)?moss_carpet|amethyst_cluster|.*amethyst_bud|.*candle)$/.test(b.key)) VIS_SEL[b.id] = 1;
 }
+// 叶子衰减的「附近有没有原木」BFS 复用缓冲区（半径 7 的 15×15×15 格；以前每次分配 Set/字符串，占运行期 JS 的热点）
+const NEAR_VIS = new Int32Array(15 * 15 * 15),
+  NEAR_QX = new Int8Array(13 * 13 * 13),
+  NEAR_QY = new Int8Array(13 * 13 * 13),
+  NEAR_QZ = new Int8Array(13 * 13 * 13),
+  NEAR_QD = new Uint8Array(13 * 13 * 13);
+let NEAR_STAMP = 0;
 class Game {
   constructor() {
     const saved = this.loadSettings();
@@ -1970,7 +1978,7 @@ class Game {
   attachLost(x, y, z, id, meta) {
     const b = BLOCKS[id],
       k = b.key;
-    if (b.attaches === undefined) b.attaches = /(^|_)(sign|banner|pressure_plate|carpet|rail|torch|fan|head|skull|button|lantern|amethyst_cluster|amethyst_bud|icicle)$|^(ladder|lever|pointed_dripstone|bamboo|redstone_wire|repeater|comparator)$/.test(k);
+    if (b.attaches === undefined) b.attaches = /(^|_)(sign|banner|pressure_plate|carpet|rail|torch|fan|head|skull|button|lantern|amethyst_cluster|amethyst_bud|ice_crystal|icicle)$|^(ladder|lever|pointed_dripstone|bamboo|redstone_wire|repeater|comparator)$/.test(k);
     if (!b.attaches) return false;
     const w = this.world,
       P = n => Features.propOf(id, meta, n);
@@ -2000,7 +2008,7 @@ class Game {
     if (k === 'lantern' || k === 'soul_lantern' || /copper_lantern$/.test(k)) return P('hanging') === 'true' ? gone(0, 1, 0) : gone(0, -1, 0);
     if (k === 'pointed_dripstone' || k === 'icicle') return P('vertical_direction') === 'down' ? gone(0, 1, 0) : gone(0, -1, 0);
     if (/_hanging_sign$/.test(k)) return gone(0, 1, 0);
-    if (/(amethyst_cluster|amethyst_bud)$/.test(k) || k === 'ladder') return back(P('facing'));
+    if (/(amethyst_cluster|amethyst_bud|ice_crystal)$/.test(k) || k === 'ladder') return back(P('facing'));
     if (/(^|_)(sign|banner|pressure_plate|carpet|rail)$/.test(k) || k === 'bamboo' || k === 'redstone_wire' || k === 'repeater' || k === 'comparator') return gone(0, -1, 0);
     return false;
   }
@@ -2401,21 +2409,50 @@ class Game {
   }
   nearLog(x, y, z) {
     const w = this.world,
-      seen = new Set([`${x},${y},${z}`]),
-      q = [[x, y, z, 0]];
-    while (q.length) {
-      const [a, b, c, d] = q.shift();
-      for (const D of DIRS) {
-        const nx = a + D[0],
-          ny = b + D[1],
-          nz = c + D[2],
-          k = `${nx},${ny},${nz}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
+      vis = NEAR_VIS;
+    if (++NEAR_STAMP === 0x7fffffff) {
+      vis.fill(0);
+      NEAR_STAMP = 1;
+    }
+    const st = NEAR_STAMP;
+    vis[7 * 225 + 7 * 15 + 7] = st;
+    NEAR_QX[0] = 0;
+    NEAR_QY[0] = 0;
+    NEAR_QZ[0] = 0;
+    NEAR_QD[0] = 0;
+    let head = 0,
+      tail = 1;
+    while (head < tail) {
+      const dx = NEAR_QX[head],
+        dy = NEAR_QY[head],
+        dz = NEAR_QZ[head],
+        d = NEAR_QD[head];
+      head++;
+      const ax = x + dx,
+        ay = y + dy,
+        az = z + dz;
+      for (let k = 0; k < 6; k++) {
+        const D = DIRS[k],
+          ndx = dx + D[0],
+          ndy = dy + D[1],
+          ndz = dz + D[2];
+        if (ndx < -7 || ndx > 7 || ndy < -7 || ndy > 7 || ndz < -7 || ndz > 7) continue;
+        const vi = (ndy + 7) * 225 + (ndx + 7) * 15 + (ndz + 7);
+        if (vis[vi] === st) continue;
+        vis[vi] = st;
+        const nx = ax + D[0],
+          ny = ay + D[1],
+          nz = az + D[2];
         if (!w.isLoaded(nx, nz)) return true;
         const id = w.getBlock(nx, ny, nz);
         if (id === 14 || id === 46 || id === 49 || LOG_IDS.has(id)) return true;
-        if ((id === 15 || id === 47 || id === 50 || LEAF_IDS.has(id)) && d < 6) q.push([nx, ny, nz, d + 1]);
+        if ((id === 15 || id === 47 || id === 50 || LEAF_IDS.has(id)) && d < 6) {
+          NEAR_QX[tail] = ndx;
+          NEAR_QY[tail] = ndy;
+          NEAR_QZ[tail] = ndz;
+          NEAR_QD[tail] = d + 1;
+          tail++;
+        }
       }
     }
     return false;
@@ -2664,6 +2701,9 @@ class Game {
       this.thunder = false; // (vanilla resetWeatherCycle: the storm ends too)
       this.ui.message('早上好！', '#FFFF55');
       this.grant('sleep');
+      // 26.3 统计信息：在麦秆床 / 普通床上睡觉的次数
+      Stats.add(this, s.straw ? 'sleep_in_straw_bed' : 'sleep_in_bed');
+      if (this.stats && this.stats.custom) this.stats.custom.time_since_rest = 0;
     }
     if (s.t >= 100 || wake) {
       this.sleeping = null;
@@ -2782,6 +2822,8 @@ class Game {
     if (src && (src.attacker === this.player || src.player)) {
       const xp = m.T.hostile ? 5 : 1 + (Math.random() * 3 | 0);
       if (m.T.hostile) this.grant('kill');
+      // 26.4 进度「还掷其身」：用冰球杀死冻尸（霜咬）
+      if (src.iceBall && m.type === 'frostbite') this.grant('ice_ball_kill');
       Stats.mob(this, 'killed', m.T.key); // 统计信息 → 生物 → 击杀
       Stats.add(this, 'mob_kills');
       this.dropXp(m.pos[0], m.pos[1] + 0.5, m.pos[2], xp);
@@ -4067,6 +4109,22 @@ class Game {
           biomeHas: () => true
         }, tb.key === 'moss_block' ? 'moss_patch_bonemeal' : 'pale_moss_patch_bonemeal', r, [x, y + 1 + R.minY, z]);
         ok = true;
+      }
+      // 26.3 红灌木：骨粉在附近可生成位置长出新的红灌木
+      else if (tb && tb.key === 'red_shrub' && typeof Features !== 'undefined') {
+        const RR = this.survivalR();
+        let placed = 0;
+        for (let i = 0; i < 24 && placed < 2; i++) {
+          const nx = x + (Math.random() * 5 | 0) - 2,
+            nz = z + (Math.random() * 5 | 0) - 2;
+          if (nx === x && nz === z) continue;
+          const cur = w.getBlock(nx, y, nz);
+          if (cur !== 0 && !REPLACEABLE[cur]) continue;
+          if (!Features.canSurvive(RR, t.id, 0, nx, y, nz)) continue;
+          w.setBlock(nx, y, nz, t.id, 0);
+          placed++;
+        }
+        if (placed) ok = true;
       }
       // 26.3 的书架蘑菇：age 0 催到 age 1（官方 performBonemeal）
       else if (tb && tb.key === 'shelf_mushroom' && tst && tst.age === '0') {

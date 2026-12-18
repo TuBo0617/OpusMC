@@ -1928,6 +1928,7 @@ CUSHIONS.forEach(([c, cn], i) => {
     hardness: 0.2,
     // 官方 SoundType.STRAW_BED（带 break_leave 这个离床专用事件）
     sound: 'straw_bed',
+    tool: 'hoe',
     bed: true,
     stack: 1,
     drops: m => m & 4 ? [] : [['straw_bed', 1]]
@@ -1968,7 +1969,14 @@ if (ASSETS.tiles.shelf_mushroom_stage0 !== undefined) {
     facing: f
   });
   sm.drops = m => Features.propOf(sm.id, m, 'age') === '1' ? [['shelf_mushroom', 2]] : [['shelf_mushroom', 1]];
-  if (self.RECIPE_DATA && ITEM_KEY.bowl !== undefined) self.RECIPE_DATA.crafting.push(['l', 'mushroom_stew', 1, ['shelf_mushroom', 'bowl']]);
+  if (self.RECIPE_DATA) {
+    // 26.3：蘑菇煲可任意搭配两个红色蘑菇 / 棕色蘑菇 / 层孔菇；兔肉煲也可以用层孔菇
+    // （这里不能用 ITEM_KEY 判断：物品表在 blocks.js 后面才建好，loadRecipes 也在这之后读 RECIPE_DATA）
+    for (const pair of [['brown_mushroom', 'brown_mushroom'], ['red_mushroom', 'red_mushroom'], ['shelf_mushroom', 'shelf_mushroom'], ['brown_mushroom', 'shelf_mushroom'], ['red_mushroom', 'shelf_mushroom']]) {
+      self.RECIPE_DATA.crafting.push(['l', 'mushroom_stew', 1, [pair[0], pair[1], 'bowl']]);
+    }
+    self.RECIPE_DATA.crafting.push(['l', 'rabbit_stew', 1, ['baked_potato', 'cooked_rabbit', 'bowl', 'carrot', 'shelf_mushroom']]);
+  }
 }
 if (BID.brittle_ice !== undefined) {
   const b = BLOCKS[BID.brittle_ice];
@@ -2470,6 +2478,7 @@ for (const d of self.ITEM_DATA || []) {
   if (!it) continue;
   it.stack = d.stack;
   it.tab = d.tab;
+  if (d.noCreative) it.noCreative = true;
   // what it places, for the hand-written items without it (redstone dust placed nothing: players' feedback 2026-10-31)
   if (d.places && !it.places && it.block === undefined) it.places = d.places;
   // enchantability, what repairs it in an anvil, rarity, an enchantment glint of its own (enchanted golden apple ...)

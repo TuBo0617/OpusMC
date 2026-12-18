@@ -2830,7 +2830,7 @@ class CreativeScreen extends ContainerScreen {
       const q = this.search.trim().toLowerCase();
       // (vanilla searches the tooltip: an enchanted book is found by its enchantment's name, a potion by its effect -
       // so the tabs' books and potions are searched too, by what their tooltip says)
-      const plain = ITEMS.filter(it => it && !(BLOCKS[it.id] && BLOCKS[it.id].noItem)).map(it => it.id);
+      const plain = ITEMS.filter(it => it && !it.noCreative && !(BLOCKS[it.id] && BLOCKS[it.id].noItem)).map(it => it.id);
       const extra = q ? CREATIVE_TABS.flatMap(t => t.items.filter(k => typeof k === 'object').map(k => {
         const {
           key,

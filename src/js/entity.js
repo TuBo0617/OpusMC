@@ -2548,7 +2548,8 @@ class Arrow extends Entity {
             const src = {
               type: 'arrow',
               attacker: this.shooter,
-              player: this.fromPlayer
+              player: this.fromPlayer,
+              iceBall: iceBall
             };
             e.hurtPart(part, dmg, src);
             if (!this.snowball) Sound.arrowHit(this.pos);
@@ -2567,6 +2568,7 @@ class Arrow extends Entity {
           const hit = e.hurt(dmg, {
             type: this.trident ? 'trident' : 'arrow',
             attacker: this.shooter,
+            iceBall: iceBall,
             knockFrom: [this.pos[0] - v[0], 0, this.pos[2] - v[2]],
             knock: 0.3 + (this.punch || 0) * 0.6,
             player: this.fromPlayer,

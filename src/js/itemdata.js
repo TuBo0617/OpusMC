@@ -8253,10 +8253,10 @@ self.ITEM_DATA = [{
   Array.prototype.push.apply(I, [{"key":"poplar_log","stack":64,"tab":"natural_blocks"},{"key":"poplar_planks","stack":64,"tab":"building_blocks"},{"key":"orange_poplar_leaves","stack":64,"tab":"natural_blocks"},{"key":"red_poplar_leaves","stack":64,"tab":"natural_blocks"},{"key":"yellow_poplar_leaves","stack":64,"tab":"natural_blocks"},{"key":"poplar_sapling","stack":64,"tab":"natural_blocks"},{"key":"poplar_button","stack":64,"tab":"redstone_blocks"},{"key":"poplar_door","stack":64,"tab":"building_blocks"},{"key":"poplar_fence","stack":64,"tab":"building_blocks"},{"key":"poplar_fence_gate","stack":64,"tab":"building_blocks"},{"key":"poplar_hanging_sign","stack":64,"tab":"functional_blocks"},{"key":"poplar_pressure_plate","stack":64,"tab":"redstone_blocks"},{"key":"poplar_shelf","stack":64,"tab":"functional_blocks"},{"key":"poplar_sign","stack":16,"tab":"functional_blocks"},{"key":"poplar_slab","stack":64,"tab":"building_blocks"},{"key":"poplar_stairs","stack":64,"tab":"building_blocks"},{"key":"poplar_trapdoor","stack":64,"tab":"building_blocks"},{"key":"poplar_wood","stack":64,"tab":"natural_blocks"},{"key":"stripped_poplar_log","stack":64,"tab":"natural_blocks"},{"key":"stripped_poplar_wood","stack":64,"tab":"natural_blocks"},{"key":"poplar_boat","stack":1,"tab":"tools_and_utilities","id":3512,"cn":"白杨木船","tex":"i_poplar_boat"},{"key":"poplar_chest_boat","stack":1,"tab":"tools_and_utilities","id":3513,"cn":"白杨木运输船","tex":"i_poplar_chest_boat"}]);
 })();
 
-// ---- 26.4 chiseled_soulshale item ----
+// ---- 26.4 chiseled_soul_shale item ----
 ;(function () {
   var I = self.ITEM_DATA || (self.ITEM_DATA = []);
-  I.push({"key":"chiseled_soulshale","stack":64,"tab":"building_blocks"});
+  I.push({"key":"chiseled_soul_shale","stack":64,"tab":null,"noCreative":true});
 })();
 // ---- 26.3 Wilderness Bound：探险家地图（tools/build_map_items.py）
 ;(function () {
@@ -8284,4 +8284,20 @@ self.ITEM_DATA = [{
 ;(function () {
   var I = self.ITEM_DATA || (self.ITEM_DATA = []);
   I.push({"key":"music_disc_flurry","stack":1,"tab":"tools_and_utilities","id":3514,"cn":"音乐唱片 Flurry","tex":"i_music_disc_flurry","rar":"rare"});
+})();
+
+// ---- 26.4: 冻尸刷怪蛋 ----
+;(function () {
+  var I = self.ITEM_DATA || (self.ITEM_DATA = []);
+  I.push({"key":"frostbite_spawn_egg","stack":64,"tab":"spawn_eggs","id":3515,"cn":"冻尸刷怪蛋","tex":"i_frostbite_spawn_egg"});
+})();
+
+// ---- 26.3 动态定义方块（红灌木/麦秆床/层孔菇/16色坐垫）的创造标签页 ----
+(function () {
+  var I = self.ITEM_DATA || (self.ITEM_DATA = []);
+  I.push({"key":"red_shrub","stack":64,"tab":"natural_blocks"});
+  I.push({"key":"shelf_mushroom","stack":64,"tab":"natural_blocks"});
+  I.push({"key":"straw_bed","stack":1,"tab":"colored_blocks"});
+  var colors = ['white','orange','magenta','light_blue','yellow','lime','pink','gray','light_gray','cyan','purple','blue','brown','green','red','black'];
+  for (var i = 0; i < colors.length; i++) I.push({"key":colors[i] + "_cushion","stack":64,"tab":"colored_blocks"});
 })();

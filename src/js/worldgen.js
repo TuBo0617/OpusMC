@@ -1073,7 +1073,9 @@ const WG = {};
     fromBig,
     mul64,
     add64,
-    getR: () => [RH, RL]
+    getR: () => [RH, RL],
+    getRH: () => RH,
+    getRL: () => RL
   });
 })();
 
@@ -2346,13 +2348,43 @@ const WG = {};
   }
   function search(node, t, leaf) {
     if (node.leaf) return node;
-    let l = leaf ? dist(leaf, t) : Infinity,
+    let l = Infinity,
       best = leaf;
-    for (const c of node.children) {
-      const m = dist(c, t);
+    if (leaf) {
+      const sp = leaf.space;
+      let m = 0;
+      for (let d = 0; d < DIMS; d++) {
+        const p = sp[d],
+          v = t[d],
+          e = v > p[1] ? v - p[1] : v < p[0] ? p[0] - v : 0;
+        m += e * e;
+      }
+      l = m;
+    }
+    const ch = node.children;
+    for (let ci = 0; ci < ch.length; ci++) {
+      const c = ch[ci],
+        sp = c.space;
+      let m = 0;
+      for (let d = 0; d < DIMS; d++) {
+        const q = sp[d],
+          v = t[d],
+          e = v > q[1] ? v - q[1] : v < q[0] ? q[0] - v : 0;
+        m += e * e;
+      }
       if (l > m) {
         const lf = search(c, t, best);
-        const n = c === lf ? m : dist(lf, t);
+        let n = m;
+        if (c !== lf) {
+          const lsp = lf.space;
+          n = 0;
+          for (let d = 0; d < DIMS; d++) {
+            const q = lsp[d],
+              v = t[d],
+              e = v > q[1] ? v - q[1] : v < q[0] ? q[0] - v : 0;
+            n += e * e;
+          }
+        }
         if (l > n) {
           l = n;
           best = lf;
@@ -2394,6 +2426,20 @@ const WG = {};
 
   // ---- BiomeManager zoom ("fuzzy" borders) -------------------------------------------------------
   // seed: Hashing.sha256().hashLong(seed).asLong() ; fiddles are cached per quart corner
+  // LCG step shared by BiomeZoom.fiddle (no closures / arrays allocated per quart corner)
+  let LCG_H = 0,
+    LCG_L = 0;
+  function lcgNext(mh, ml) {
+    WG.mul64(LCG_H, LCG_L, 0x5851F42D, 0x4C957F2D);
+    WG.add64(WG.getRH(), WG.getRL(), 0x14057B7E, 0xF767814F | 0);
+    WG.mul64(LCG_H, LCG_L, WG.getRH(), WG.getRL());
+    WG.add64(WG.getRH(), WG.getRL(), mh, ml);
+    LCG_H = WG.getRH();
+    LCG_L = WG.getRL();
+  }
+  function lcgFid() {
+    return ((LCG_L >>> 24 | (LCG_H & 3) << 8) / 1024 - 0.5) * 0.9;
+  }
   class BiomeZoom {
     constructor(seed) {
       const b = BigInt.asUintN(64, BigInt(seed)),
@@ -2428,32 +2474,19 @@ const WG = {};
       let c = this.cache.get(key);
       if (c && c[3] === i && c[4] === j && c[5] === k) return c;
       // LinearCongruentialGenerator.next(l, m) = l * (l * 6364136223846793005 + 1442695040888963407) + m, in 32-bit halves
-      let lh = this.sh,
-        ll = this.sl;
-      const next = (mh, ml) => {
-        WG.mul64(lh, ll, 0x5851F42D, 0x4C957F2D);
-        const r = WG.getR();
-        WG.add64(r[0], r[1], 0x14057B7E, 0xF767814F | 0);
-        const r2 = WG.getR();
-        WG.mul64(lh, ll, r2[0], r2[1]);
-        const r3 = WG.getR();
-        WG.add64(r3[0], r3[1], mh, ml);
-        const r4 = WG.getR();
-        lh = r4[0];
-        ll = r4[1];
-      };
-      next(i >> 31, i);
-      next(j >> 31, j);
-      next(k >> 31, k);
-      next(i >> 31, i);
-      next(j >> 31, j);
-      next(k >> 31, k);
-      const fid = () => ((ll >>> 24 | (lh & 3) << 8) / 1024 - 0.5) * 0.9;
-      const g = fid();
-      next(this.sh, this.sl);
-      const h = fid();
-      next(this.sh, this.sl);
-      const m = fid();
+      LCG_H = this.sh;
+      LCG_L = this.sl;
+      lcgNext(i >> 31, i);
+      lcgNext(j >> 31, j);
+      lcgNext(k >> 31, k);
+      lcgNext(i >> 31, i);
+      lcgNext(j >> 31, j);
+      lcgNext(k >> 31, k);
+      const g = lcgFid();
+      lcgNext(this.sh, this.sl);
+      const h = lcgFid();
+      lcgNext(this.sh, this.sl);
+      const m = lcgFid();
       c = [g, h, m, i, j, k];
       if (this.cache.size > 200000) this.cache.clear();
       this.cache.set(key, c);
@@ -2472,41 +2505,61 @@ const WG = {};
         f = (k & 3) / 4;
       let o = 0,
         g = Infinity;
-      const inBox = this.bv && l - this.bx >= 0 && l + 1 - this.bx < this.nx && m - this.by >= 0 && m + 1 - this.by < this.ny && n - this.bz >= 0 && n + 1 - this.bz < this.nz;
-      for (let p = 0; p < 8; p++) {
-        const a = (p & 4) === 0,
-          b = (p & 2) === 0,
-          c = (p & 1) === 0;
-        const qi = a ? l : l + 1,
-          qj = b ? m : m + 1,
-          qk = c ? n : n + 1;
-        let f0, f1, f2;
-        if (inBox) {
-          const bi = ((qj - this.by) * this.nz + (qk - this.bz)) * this.nx + (qi - this.bx),
-            bv = this.bv;
-          if (!this.bf[bi]) {
+      const bx = this.bx,
+        by = this.by,
+        bz = this.bz,
+        nx = this.nx,
+        ny = this.ny,
+        nz = this.nz,
+        bv = this.bv,
+        inBox = !!bv && l - bx >= 0 && l + 1 - bx < nx && m - by >= 0 && m + 1 - by < ny && n - bz >= 0 && n + 1 - bz < nz;
+      if (inBox) {
+        const bf = this.bf;
+        for (let p = 0; p < 8; p++) {
+          const a = (p & 4) === 0,
+            b = (p & 2) === 0,
+            c = (p & 1) === 0;
+          const qi = a ? l : l + 1,
+            qj = b ? m : m + 1,
+            qk = c ? n : n + 1;
+          const bi = ((qj - by) * nz + (qk - bz)) * nx + (qi - bx),
+            b3 = bi * 3;
+          if (!bf[bi]) {
             const fd = this.fiddle(qi, qj, qk);
-            bv[bi * 3] = fd[0];
-            bv[bi * 3 + 1] = fd[1];
-            bv[bi * 3 + 2] = fd[2];
-            this.bf[bi] = 1;
+            bv[b3] = fd[0];
+            bv[b3 + 1] = fd[1];
+            bv[b3 + 2] = fd[2];
+            bf[bi] = 1;
           }
-          f0 = bv[bi * 3];
-          f1 = bv[bi * 3 + 1];
-          f2 = bv[bi * 3 + 2];
-        } else {
-          const fd = this.fiddle(qi, qj, qk);
-          f0 = fd[0];
-          f1 = fd[1];
-          f2 = fd[2];
+          const h = a ? d : d - 1,
+            t = b ? e : e - 1,
+            u = c ? f : f - 1,
+            v0 = u + bv[b3 + 2],
+            v1 = t + bv[b3 + 1],
+            v2 = h + bv[b3],
+            v = v0 * v0 + v1 * v1 + v2 * v2;
+          if (g > v) {
+            o = p;
+            g = v;
+          }
         }
-        const h = a ? d : d - 1,
-          t = b ? e : e - 1,
-          u = c ? f : f - 1;
-        const v = (u + f2) * (u + f2) + (t + f1) * (t + f1) + (h + f0) * (h + f0);
-        if (g > v) {
-          o = p;
-          g = v;
+      } else {
+        for (let p = 0; p < 8; p++) {
+          const a = (p & 4) === 0,
+            b = (p & 2) === 0,
+            c = (p & 1) === 0;
+          const fd = this.fiddle(a ? l : l + 1, b ? m : m + 1, c ? n : n + 1);
+          const h = a ? d : d - 1,
+            t = b ? e : e - 1,
+            u = c ? f : f - 1,
+            v0 = u + fd[2],
+            v1 = t + fd[1],
+            v2 = h + fd[0],
+            v = v0 * v0 + v1 * v1 + v2 * v2;
+          if (g > v) {
+            o = p;
+            g = v;
+          }
         }
       }
       out[0] = (o & 4) === 0 ? l : l + 1;
@@ -2989,6 +3042,8 @@ const WG = {};
         PACK = pal.packed_ice,
         ICE = pal.ice,
         SNOW = pal.snow,
+        BRITTLE = pal.brittle_ice,
+        WATERID = this.WATER !== undefined ? this.WATER : WATER,
         // 26.4 的冰晶（ice_crystal） : 6 个朝向状态，facing=up 的 meta 是 3（按 states 表顺序）
         CRY = pal.ice_crystal,
         CRY_UP = CRY === undefined ? undefined : 3;
@@ -2996,9 +3051,18 @@ const WG = {};
         biomes = this._qb,
         meta = this._meta;
       if (IC === undefined || PACK === undefined || idx === undefined || !biomes) return;
+      // 没有冰洞的区块直接返回（以前每区块都空扫 16×16×384 格）；有冰洞也只扫含冰洞的列
+      if (biomes.indexOf(idx) < 0) return;
       const minY = this.minY,
         H = this.height,
         QY = H >> 2;
+      const colIce = new Uint8Array(256);
+      for (let qy = 0; qy < QY; qy++) {
+        for (let qz = 0; qz < 4; qz++) for (let qx = 0; qx < 4; qx++) {
+          if (biomes[(qy * 4 + qz) * 4 + qx] !== idx) continue;
+          for (let dz = 0; dz < 4; dz++) for (let dx = 0; dx < 4; dx++) colIce[(qz * 4 + dz) * 16 + qx * 4 + dx] = 1;
+        }
+      }
       let s0 = (Math.imul(cx, 341873128) ^ Math.imul(cz, 132897987) ^ 0x5f356495) | 0;
       const rnd = () => {
         s0 ^= s0 << 13;
@@ -3018,6 +3082,7 @@ const WG = {};
         if (meta) meta[i] = m;
       };
       for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+        if (!colIce[lz * 16 + lx]) continue;
         let runTop = -1;
         for (let iy = H - 1; iy >= 0; iy--) {
           if (blocks[iy << 8 | lz << 4 | lx] === 0) {
@@ -3048,6 +3113,22 @@ const WG = {};
               && rnd() < 0.06 && blocks[yBot << 8 | lz << 4 | lx] === 0) {
             // 冰晶长在洞穴地面的空气里（facing=up，靠下方浮冰支撑）
             put(lx, yBot, lz, CRY, CRY_UP);
+          }
+          // 26.4 冰裂隙：洞穴地面偶有脆冰表层 + 下方水池
+          if (BRITTLE !== undefined && WATERID !== undefined && biomeAt(lx, yBot, lz) === idx && under(yBot + minY) && rnd() < 0.035) {
+            const dir = (rnd() * 4) | 0,
+              cdx = dir === 0 ? 1 : dir === 1 ? -1 : 0,
+              cdz = dir === 2 ? 1 : dir === 3 ? -1 : 0,
+              CL = 2 + ((rnd() * 3) | 0);
+            for (let k = 0; k < CL; k++) {
+              const nx = lx + cdx * k,
+                nz = lz + cdz * k;
+              if (nx < 0 || nx > 15 || nz < 0 || nz > 15) break;
+              if (biomeAt(nx, yBot - 1, nz) !== idx) break;
+              put(nx, yBot - 1, nz, BRITTLE, 0);
+              if (yBot - 2 >= 0) put(nx, yBot - 2, nz, WATERID, 0);
+              if (yBot - 3 >= 0 && rnd() < 0.5) put(nx, yBot - 3, nz, WATERID, 0);
+            }
           }
           runTop = -1;
         }

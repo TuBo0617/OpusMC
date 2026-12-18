@@ -169,12 +169,26 @@ function spawnPickOf(list) {
 }
 // the biome whose spawn lists apply here: a superflat world (the older format, no vanilla biome data) is vanilla's
 // default superflat, all plains - it had the older generator's spawning, five monsters and no slimes
+// 有 y 时用该高度的三维群系（chunk.qb：4×4×4 一格，值是 biome_order 下标），洞穴群系（冰封洞穴等）的刷怪表才会生效
 let SPAWN_FLAT = null;
-function spawnBiome(g, x, z) {
+function spawnBiome(g, x, z, y) {
   if (g.world && g.world.flat) return SPAWN_FLAT || (SPAWN_FLAT = self.WG_DATA && WG_DATA.biome.plains ? {
     name: 'plains',
     def: WG_DATA.biome.plains
   } : null);
+  if (y != null && g.world && g.world.getChunk) {
+    const ch = g.world.getChunk(x >> 4, z >> 4),
+      qb = ch && ch.qb;
+    if (qb && qb.length >= 16) {
+      const minY = g.world.minY || 0,
+        QY = qb.length >> 4;
+      let qy = ((y + minY) >> 2) - (minY >> 2);
+      if (qy < 0) qy = 0;else if (qy >= QY) qy = QY - 1;
+      const idx = qb[(qy * 4 + ((z >> 2) & 3)) * 4 + ((x >> 2) & 3)];
+      const v = typeof VBIOME !== 'undefined' ? VBIOME[VB_BASE + idx] : null;
+      if (v) return v;
+    }
+  }
   return g.vbiomeAt ? g.vbiomeAt(x, z) : null;
 }
 // a structure's own spawn list for the category at this spot, or null (vanilla NaturalSpawner.mobsAt: spawn_overrides -
@@ -218,7 +232,7 @@ function spawnStandY(w, type, x, z) {
 Game.prototype.spawnPick = function (cat, x, z, y) {
   const o = y != null ? spawnOverride(this, cat, x, y, z) : null;
   if (o) return spawnPickOf(o);
-  const v = spawnBiome(this, x, z);
+  const v = spawnBiome(this, x, z, y);
   return spawnPickOf(v && v.def && v.def.spawners && v.def.spawners[cat]);
 };
 const _oldSpawnMobs = Game.prototype.spawnMobs;
@@ -253,14 +267,25 @@ Game.prototype.spawnMobs = function () {
       // (a structure's own list where there is one for this column: pillager outposts - checked again at the height; an
       // empty one, an ancient city's, only decides at the height, so the ground and caves above it keep the biome's)
       const own = spawnOverride(this, cat, x, null, z),
-        fromOwn = !!(own && own.length);
-      let pick = fromOwn ? spawnPickOf(own) : this.spawnPick(cat, x, z);
+        fromOwn = !!(own && own.length),
+        vSurf = spawnBiome(this, x, z);
+      let pick = fromOwn ? spawnPickOf(own) : spawnPickOf(vSurf && vSurf.def && vSurf.def.spawners && vSurf.def.spawners[cat]);
       if (!pick) continue;
-      const y = this.spawnY(cat, pick.type.replace('minecraft:', ''), x, z, dark);
+      const type0 = pick.type.replace('minecraft:', '');
+      const y = this.spawnY(cat, type0, x, z, dark);
       if (y == null) continue;
       if (own) {
         const at = spawnOverride(this, cat, x, y, z);
-        if ((at ? at !== own || !fromOwn : fromOwn) && (!(pick = at ? spawnPickOf(at) : this.spawnPick(cat, x, z)) || this.spawnY(cat, pick.type.replace('minecraft:', ''), x, z, dark, y) == null)) continue;
+        if ((at ? at !== own || !fromOwn : fromOwn) && (!(pick = at ? spawnPickOf(at) : this.spawnPick(cat, x, z, y)) || this.spawnY(cat, pick.type.replace('minecraft:', ''), x, z, dark, y) == null)) continue;
+      } else if (cat === 'monster') {
+        // 洞穴里的实际群系（冰封洞穴/溶洞/繁茂洞穴…）与地表不同：按该高度的刷怪表重选，并在原地校验新种类
+        const vAt = spawnBiome(this, x, z, y);
+        if (vAt && vAt !== vSurf) {
+          pick = this.spawnPick(cat, x, z, y);
+          if (!pick) continue;
+          const t2 = pick.type.replace('minecraft:', '');
+          if (t2 !== type0 && this.spawnY(cat, t2, x, z, dark, y) == null) continue;
+        }
       }
       counts[cat] = (counts[cat] || 0) + spawnAttempt(this, pick, x, y, z, sp, (t, sx, sy, sz) => this.spawnY(cat, t, sx, sz, dark, sy) != null, (sx, sz) => this.spawnPick(cat, sx, sz, y), m => {
         if (cat !== 'creature') m.persistent = false;else if (Math.random() < 0.1 && m.makeBaby && !m.T.hostile) m.makeBaby();
@@ -474,19 +499,28 @@ Game.prototype.loadDimData = async function (dim) {
   return d;
 };
 
-// 26.4：霜咬在寒冷群系的地表与洞穴里刷（原版 spawn 表里没有它，26.2 的数据要补一条）
+// 26.4：冻尸（霜咬）只在冰封洞穴（自身刷怪表已有）和积雪生物群系生成：严格按 #minecraft:spawns_snow_foxes 的 10 个群系，
+// 不能用 /snow|ice|taiga/ 这种宽泛匹配（会把针叶林、原始针叶林、石峰也算进去）
 (function () {
   const B = self.WG_DATA && WG_DATA.biome;
   if (!B) return;
-  const COLD = /snow|frozen|ice|grove|peaks|slopes|taiga/;
-  for (const name in B) {
+  for (const name of ['snowy_plains', 'ice_spikes', 'frozen_ocean', 'snowy_taiga', 'frozen_river', 'snowy_beach', 'frozen_peaks', 'jagged_peaks', 'snowy_slopes', 'grove']) {
+    const d = B[name],
+      list = d && d.spawners && d.spawners.monster;
+    if (!Array.isArray(list)) continue;
+    if (list.some(s => String(s.type).indexOf('frostbite') >= 0)) continue;
+    list.push({ type: 'frostbite', weight: 40, minCount: 1, maxCount: 2 });
+  }
+})();
+// 26.4：流浪者也会在冰冻深海、冻洋、冰封山峰、冻河、尖峭山峰、积雪山坡生成
+(function () {
+  const B = self.WG_DATA && WG_DATA.biome;
+  if (!B) return;
+  for (const name of ['frozen_ocean', 'deep_frozen_ocean', 'frozen_peaks', 'frozen_river', 'jagged_peaks', 'snowy_slopes']) {
     const d = B[name];
-    if (!COLD.test(name) || !d || !d.spawners) continue;
-    for (const cat of ['monster', 'creature']) {
-      const list = d.spawners[cat];
-      if (!Array.isArray(list)) continue;
-      if (list.some(s => String(s.type).indexOf('frostbite') >= 0)) continue;
-      if (cat === 'monster') list.push({ type: 'frostbite', weight: 40, minCount: 1, maxCount: 2 });
-    }
+    if (!d || !d.spawners || !Array.isArray(d.spawners.monster)) continue;
+    const list = d.spawners.monster;
+    if (list.some(s => String(s.type).indexOf('stray') >= 0)) continue;
+    list.push({ type: 'stray', weight: 20, minCount: 1, maxCount: 2 });
   }
 })();

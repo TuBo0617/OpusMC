@@ -838,6 +838,14 @@ Game.prototype.bedExplode = function (x, y, z) {
     meta = w.getMeta(x, y, z);
   const R = [4, 1, 5, 0][meta & 3],
     D2 = DIRS[meta & 4 ? OPP[R] : R];
+  const id0 = w.getBlock(x, y, z),
+    b0 = BLOCKS[id0];
+  // 26.3：稻草床在下界 / 末地用不了 —— 直接毁掉，不爆炸也不掉落
+  if (b0 && b0.strawBed) {
+    for (const [cx, cy, cz] of [[x, y, z], [x + D2[0], y, z + D2[2]]]) if (w.getBlock(cx, cy, cz) === id0) w.setBlock(cx, cy, cz, 0, 0, 0);
+    if (!Sound.ev('block.straw_bed.break', [x + 0.5, y + 0.5, z + 0.5], 1, 1)) Sound.block('break', 'grass', [x + 0.5, y + 0.5, z + 0.5]);
+    return;
+  }
   w.setBlock(x + D2[0], y, z + D2[2], 0, 0, 0);
   w.setBlock(x, y, z, 0, 0);
   this.explode(x + 0.5, y + 0.5, z + 0.5, 5, null, false, true);

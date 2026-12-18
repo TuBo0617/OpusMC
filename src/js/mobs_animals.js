@@ -2657,7 +2657,7 @@ class Parrot extends VMob {
     // imitate a nearby monster now and then
     if (Math.random() < 1 / 400) {
       const m = g.entities.find(e => e instanceof Mob && e.T.hostile && e.distTo(this) < 20);
-      if (m) Sound.ev('entity.parrot.imitate.' + m.type, this.pos, 0.7, 1.8);
+      if (m) Sound.ev('entity.parrot.imitate.' + (m.type === 'frostbite' ? 'zombie' : m.type), this.pos, 0.7, 1.8);
     }
   }
   preInteract(p, held) {
@@ -3850,14 +3850,16 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
 
   // ---- 脆冰 ----
   const TICK_DELAY = 24;
-  // EntityTypeTags.DOES_NOT_BREAK_BRITTLE_ICE：霜咬（26.4 的冰僵尸）不在上面踩塌
-  const IMMUNE = new Set(['frostbite']);
-  const brittle = new Map(); // "x,y,z" -> { t: 到点的 tick 数, hard: 连带塌陷 }
+  // EntityTypeTags.DOES_NOT_BREAK_BRITTLE_ICE：霜咬与流浪者不在上面踩塌
+  const IMMUNE = new Set(['frostbite', 'stray']);
+  const brittle = new Map(); // "x,y,z" -> { x, y, z, t: 到点的 tick 数, hard: 连带塌陷 }
   let now = 0;
 
   const step = (g, key, e) => {
     const w = g.world;
-    const [x, y, z] = key.split(',').map(Number);
+    const x = e.x,
+      y = e.y,
+      z = e.z;
     if (w.getBlock(x, y, z) !== BID.brittle_ice) {
       brittle.delete(key);
       return;
@@ -3878,6 +3880,9 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
           nz = z + d[2],
           k2 = nx + ',' + ny + ',' + nz;
         if (w.getBlock(nx, ny, nz) === BID.brittle_ice && !brittle.has(k2)) brittle.set(k2, {
+          x: nx,
+          y: ny,
+          z: nz,
           t: now + 3,
           hard: true
         });
@@ -3889,6 +3894,9 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
     // 官方 block.brittle_ice.crack（裂开专用），没有就退回玻璃敲击声
     if (!Sound.ev('block.brittle_ice.crack', [x + 0.5, y + 0.5, z + 0.5], 1, 1)) Sound.block('hit', 'glass', [x + 0.5, y + 0.5, z + 0.5]);
     brittle.set(key, {
+      x,
+      y,
+      z,
       t: now + TICK_DELAY,
       hard: false
     });
@@ -3909,13 +3917,18 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
         if (!e || e.dead || e.deathTime > 0) return;
         if (e === g.player) {
           if (e.flying || g.mode === 'spectator') return;
-        } else if (IMMUNE.has(e.type)) return;
+        } else {
+          if (!(e instanceof Mob) || IMMUNE.has(e.type)) return;
+        }
         const x = Math.floor(e.pos[0]),
           y = Math.floor(e.pos[1] - 0.2),
           z = Math.floor(e.pos[2]);
         if (w.getBlock(x, y, z) !== BID.brittle_ice) return;
         const k = x + ',' + y + ',' + z;
         if (!brittle.has(k)) brittle.set(k, {
+          x,
+          y,
+          z,
           t: now + TICK_DELAY,
           hard: false
         });
@@ -3938,6 +3951,90 @@ BLOCK_RANDOM_TICK.dried_ghast = (g, x, y, z, id, m) => {
         p.onGround = false;
         // 官方 block.shelf_mushroom.bounce（蘑菇专属弹跳音）
         if (!Sound.ev('block.shelf_mushroom.bounce', [fx + 0.5, fy + 0.5, fz + 0.5], 1, 1)) Sound.block('step', 'grass', [fx + 0.5, fy + 0.5, fz + 0.5]);
+      }
+      // ---- 26.4: 与蓝冰水平相邻的水（水源/水流）会转化成脆冰 ----
+      if (BID.blue_ice !== undefined && now % 5 === 0) {
+        for (let n = 0; n < 20; n++) {
+          const bx = Math.floor(p.pos[0] + (Math.random() - 0.5) * 24),
+            by = Math.floor(p.pos[1] + (Math.random() - 0.5) * 12),
+            bz = Math.floor(p.pos[2] + (Math.random() - 0.5) * 24);
+          if (w.getBlock(bx, by, bz) !== WATER) continue;
+          if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(d => w.getBlock(bx + d[0], by, bz + d[1]) === BID.blue_ice)) {
+            w.setBlock(bx, by, bz, BID.brittle_ice, 0);
+            w.notify(bx, by, bz, BID.brittle_ice);
+            if (!Sound.ev('block.brittle_ice.place', [bx + 0.5, by + 0.5, bz + 0.5], 0.6, 1)) Sound.block('place', 'glass', [bx + 0.5, by + 0.5, bz + 0.5]);
+          }
+        }
+      }
+      // ---- 26.4: 冰晶下方是浮冰时偶尔发出环境音 ----
+      if (BID.ice_crystal !== undefined && now % 3 === 0) {
+        for (let n = 0; n < 12; n++) {
+          const bx = Math.floor(p.pos[0] + (Math.random() - 0.5) * 22),
+            by = Math.floor(p.pos[1] + (Math.random() - 0.5) * 12),
+            bz = Math.floor(p.pos[2] + (Math.random() - 0.5) * 22);
+          if (w.getBlock(bx, by, bz) === BID.ice_crystal && w.getBlock(bx, by - 1, bz) === BID.packed_ice) {
+            Sound.ev('block.ice_crystal.ambient', [bx + 0.5, by + 0.5, bz + 0.5], 1, 0.8 + Math.random() * 0.5);
+            break;
+          }
+        }
+      }
+      // ---- 26.4: 冰锥受热/岩浆/下界时会脱落（整条钟乳石变成下落的方块） ----
+      if (BID.icicle !== undefined && now % 4 === 0) {
+        for (let n = 0; n < 16; n++) {
+          const bx = Math.floor(p.pos[0] + (Math.random() - 0.5) * 24),
+            by = Math.floor(p.pos[1] + (Math.random() - 0.5) * 16),
+            bz = Math.floor(p.pos[2] + (Math.random() - 0.5) * 24);
+          if (w.getBlock(bx, by, bz) !== BID.icicle) continue;
+          if (Features.propOf(BID.icicle, w.getMeta(bx, by, bz), 'vertical_direction') === 'up') continue;
+          const hot = w.blockLightAt(bx, by, bz) > 4 || w.getBlock(bx, by - 1, bz) === BID.magma_block || w.getBlock(bx, by - 2, bz) === BID.magma_block || g.dim === 'nether';
+          if (!hot || Math.random() > 0.06) continue;
+          let ty = by;
+          while (w.getBlock(bx, ty + 1, bz) === BID.icicle && Features.propOf(BID.icicle, w.getMeta(bx, ty + 1, bz), 'vertical_direction') === 'down') ty++;
+          const col = [];
+          for (let yy = ty; yy >= 0 && w.getBlock(bx, yy, bz) === BID.icicle && Features.propOf(BID.icicle, w.getMeta(bx, yy, bz), 'vertical_direction') === 'down'; yy--) {
+            col.push([yy, w.getMeta(bx, yy, bz)]);
+            if (/^tip/.test(Features.propOf(BID.icicle, col[col.length - 1][1], 'thickness'))) break;
+          }
+          col.forEach(([yy, mm], i) => {
+            const fbl = new FallingBlock(g, bx, yy, bz, BID.icicle, mm);
+            if (i === col.length - 1 && /^tip/.test(Features.propOf(BID.icicle, mm, 'thickness'))) fbl.hurts = [Math.max(1 + by - yy, 6), 40];
+            w.setBlock(bx, yy, bz, 0, 0, 0);
+            g.entities.push(fbl);
+          });
+          for (const [yy] of col) {
+            w.notify(bx, yy, bz, BID.icicle);
+            for (const Dd of DIRS) w.notify(bx + Dd[0], yy + Dd[1], bz + Dd[2], -1);
+          }
+          break;
+        }
+      }
+      // ---- 26.4: 细雪里的转化（僵尸→冻尸/霜咬、尸壳与溺尸→僵尸、骷髅→流浪者；皮革盔甲免疫） ----
+      if (now % 4 === 0) {
+        const CONV = { zombie: 'frostbite', husk: 'zombie', drowned: 'zombie', skeleton: 'stray' };
+        const leather = e => {
+          const a = e.armorItems || (e.inv && e.inv.slots), o = e.inv ? 36 : 0;
+          if (a) for (let i = o; i < o + 4; i++) {
+            const s = a[i];
+            if (s && ITEMS[s.id] && /^leather_/.test(ITEMS[s.id].key)) return true;
+          }
+          return !!(e.armorItem && ITEMS[e.armorItem.id] && /^leather_/.test(ITEMS[e.armorItem.id].key));
+        };
+        for (const e of g.entities) {
+          if (!e || e.dead || e.deathTime > 0 || !CONV[e.type] || !e.pos) continue;
+          const inSnow = !e.noClip && w.getBlock(Math.floor(e.pos[0]), Math.floor(e.pos[1] + 0.1), Math.floor(e.pos[2])) === BID.powder_snow;
+          e._snowT = inSnow ? (e._snowT || 0) + 1 : 0;
+          if (e._snowT < 140) continue;
+          if ((e.type === 'zombie' || e.type === 'skeleton') && leather(e)) continue;
+          const nt = CONV[e.type];
+          let nm;
+          try { nm = createMob(g, nt, e.pos[0], e.pos[1], e.pos[2]); } catch (err) { continue; }
+          if (!nm) continue;
+          nm.yaw = e.yaw;
+          nm.vel = [0, 0, 0];
+          e.dead = true;
+          e._snowT = 0;
+          g.entities.push(nm);
+        }
       }
       p.wasAir = !grounded;
     } catch (e) {}

@@ -860,8 +860,8 @@ const Features = (() => {
     }
     // 26.3 的坐垫与稻草床：任意实心的顶面都行（含台阶的上半、别的坐垫），比 supports_vegetation 宽
     if (b.cushion || b.sleepMat || b.strawBed) return !!SOLIDCUBE[below] || !!bb && bb.slab && (R.meta ? R.meta(x, y - 1, z) & 3 : 1) !== 0 || below === id;
-    // 书架蘑菇：贴在墙面上（ShelfMushroomBlock.canSurvive：facing 的反面要是个实心面）
-    if (k === 'shelf_mushroom') {
+    // 书架蘑菇 / 冰晶：贴在墙面上（facing 的反面要是个实心面）
+    if (k === 'shelf_mushroom' || k === 'ice_crystal') {
       const d = SIDE_NAME.indexOf(propOf(id, meta, 'facing'));
       return d >= 0 && holds(R, x, y, z, SIDE_OPP[d], 0);
     }
