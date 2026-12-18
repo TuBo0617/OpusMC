@@ -312,32 +312,66 @@ const WG = {};
   };
   const sr = D.noise_settings.overworld.surface_rule;
   if (!sr || !sr.sequence) return;
+  if (JSON.stringify(sr.sequence).includes('dappled_forest')) return; // 已经插过
+  // 官方 26.3 的挂法：overworld.json 的 above_preliminary_surface → overworld/surface，
+  // 后者在 **on_floor 且 not_underwater** 的条件里才调 overworld/biome_surface 分派
+  // （material_condition/on_floor.json = stone_depth floor offset 0 add_surface_depth false；
+  //   not_underwater.json = water offset -1 multiplier 0 add_stone_depth false）。
+  // 26.2 的内联规则里，默认草地正是 main 序列的 depth(floor,0) → water(off -1, m 0) 分支。
+  // 以前把斑驳森林分支 unshift 到整个 surface_rule 的最顶层（above_preliminary_surface 之外、
+  // 也没有 on_floor），于是它会命中斑驳森林**所有深度的石头**——矿洞的洞壁/洞底全是草方块
+  // （草方块 1901/层 一直铺到最底下；粗泥同理）。现在照官方：放进 above_preliminary_surface
+  // 之下的主序列最前面，并加上 on_floor + not_underwater 两道门槛。
+  const main = (sr.sequence.find(s => s && s.type === 'minecraft:condition' && s.if_true && s.if_true.type === 'minecraft:above_preliminary_surface') || {}).then_run;
+  if (!main || !Array.isArray(main.sequence)) return;
   const branch = {
     type: 'minecraft:condition',
+    // on_floor（官方 material_condition/on_floor.json）：只有最上面那一层实心方块
     if_true: {
-      type: 'minecraft:biome',
-      biome_is: 'minecraft:dappled_forest'
+      type: 'minecraft:stone_depth',
+      add_surface_depth: false,
+      offset: 0,
+      secondary_depth_range: 0,
+      surface_type: 'floor'
     },
     then_run: {
       type: 'minecraft:condition',
+      // not_underwater（官方 material_condition/not_underwater.json）：不在水下才铺地表
       if_true: {
-        type: 'minecraft:noise_threshold',
-        noise: 'minecraft:small_patch',
-        min_threshold: 1.2000000476837158,
-        max_threshold: 1.7976931348623157e308
+        type: 'minecraft:water',
+        add_stone_depth: false,
+        offset: -1,
+        surface_depth_multiplier: 0
       },
       then_run: {
-        type: 'minecraft:block',
-        result_state: {
-          Name: 'minecraft:coarse_dirt',
-          Properties: {}
+        type: 'minecraft:condition',
+        if_true: {
+          type: 'minecraft:biome',
+          biome_is: 'minecraft:dappled_forest'
+        },
+        then_run: {
+          type: 'minecraft:condition',
+          if_true: {
+            type: 'minecraft:noise_threshold',
+            noise: 'minecraft:small_patch',
+            min_threshold: 1.2000000476837158,
+            max_threshold: 1.7976931348623157e308
+          },
+          then_run: {
+            type: 'minecraft:block',
+            result_state: {
+              Name: 'minecraft:coarse_dirt',
+              Properties: {}
+            }
+          },
+          else_run: 'minecraft:overworld/biome_surface/default'
         }
-      },
-      else_run: 'minecraft:overworld/biome_surface/default'
+      }
     }
   };
-  // 放在 sequence 的最前面：地表规则按顺序匹配，先命中先返回
-  if (!JSON.stringify(sr.sequence).includes('dappled_forest')) sr.sequence.unshift(branch);
+  // 放在主序列的最前面（地表规则按顺序匹配，先命中先返回）：只影响 dappled_forest，
+  // 其它群系第一个条件就不匹配、继续走原来的 26.2 规则
+  main.sequence.unshift(branch);
 })();
 
 // ---- 26.3 Wilderness Bound: 废弃营地的树林池用到的特征名 --------------------------------------------
