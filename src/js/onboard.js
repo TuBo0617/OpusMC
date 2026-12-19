@@ -11,9 +11,30 @@
 // (v 2, 11-13: the fan-work statement - support the original, never for profit, taken down when the rights holders ask;
 // the user approved the wording. A higher v asks everyone to agree once more)
 const LEGAL = {
-  v: 2,
-  agreement: ['《用户协议》（2026 年 11 月 13 日更新）', '1. 本游戏是 UP 主「猫猫虫出动喵」制作的 Minecraft（我的世界）粉丝二次创作作品，不是官方产品，与 Mojang Studios、微软（Microsoft）、网易都没有关联，也没有得到他们的授权或认可。', '2. 支持正版：Minecraft 的名称、商标和原版素材，权利都属于 Mojang Studios 和微软；游戏中保留的部分原版素材（音效、模型、方块结构等）版权归原作者所有。如果你喜欢这个游戏，请支持正版 Minecraft（Java 版、基岩版或网易中国版）。', '3. 永不盈利：本游戏永久免费，没有充值、付费道具、会员和广告，我们不会以任何形式通过本游戏盈利；游戏里的饰品、披风只能通过活动、签到等免费方式获得。', '4. 配合下架：如果 Mojang Studios、微软或其他权利人认为本游戏侵犯了他们的权利并提出要求，我们会立即配合，下架游戏或删除相关内容。权利人可以通过 B站 私信 UP 主「猫猫虫出动喵」联系我们。', '5. 游戏中的模组是参照社区模组重新制作的，原模组的名称和设计归原作者所有。', '6. 我们原创的代码、界面、披风、玩法等受著作权法保护。禁止：逆向、反编译游戏代码；抓取后未经书面许可公开或分发；搭建仿冒服务器或镜像站；使用作弊程序、改包连接我们的服务器。', '   违反的会被封号，必要时追究法律责任。', '7. 联机时请文明游戏：不骂人、不刷屏、不破坏别人的建筑；房主可以踢人、禁言、封禁，我们也会处理举报。', '8. 账号由你自己保管：个人识别码可以登录你的账号，请不要告诉别人。', '9. 服务器可能维护或调整；云存档、房间按说明的时间清理。因不可抗力或第三方原因造成的数据损失，我们会尽力恢复但不承担责任。', '10. 协议更新时会在游戏里再提示一次。问题和建议：游戏里的「反馈问题」，或 B站 私信 UP 主。'],
-  privacy: ['《隐私说明》', '我们收集：B站 昵称、头像链接和这个游戏专用的用户编号（toyOpenId，只存加密后的值）；你的游戏名、识别码（只存加密后的值）、', '设置、皮肤和披风选择、解锁记录；云存档；进过的房间；IP 地址（防刷、限流，不长期保存）；', '匿名的游戏统计（帧率、设备、显卡、报错，用来改进游戏，可以在 选项 → 遥测数据 里关掉）；你主动提交的反馈和截图。', '用途：登录、联机、云存档、防止作弊和刷屏、改进游戏。不出售、不用于广告。', '保存多久：云存档 7 天不玩删除；房间 30 天没人用删除；统计 180 天、反馈 365 天后删除。', '删除：选项 → 账号 → 删除账号，会删掉账号、云存档和解锁记录（设备上的存档不受影响）。']
+  v: 3,
+  agreement: [
+    '《用户协议》（2026 年 12 月 19 日更新）',
+    '1. 本游戏是由「I_Ice冰冰冰」与「deepseek」制作的 Minecraft（我的世界）粉丝二次创作作品，不是官方产品，与 Mojang Studios、微软（Microsoft）、网易都没有关联，也没有得到他们的授权或认可。',
+    '2. 支持正版：Minecraft 的名称、商标和原版素材，权利都属于 Mojang Studios 和微软；游戏中保留的部分原版素材（音效、模型、方块结构等）版权归原作者所有。如果你喜欢这个游戏，请支持正版 Minecraft（Java 版、基岩版或网易中国版）。',
+    '3. 永不盈利：本游戏永久免费，没有充值、付费道具、会员和广告，我们不会以任何形式通过本游戏盈利；游戏里的饰品、披风只能通过活动、签到等免费方式获得。',
+    '4. 配合下架：如果 Mojang Studios、微软或其他权利人认为本游戏侵犯了他们的权利并提出要求，我们会立即配合，下架游戏或删除相关内容。权利人可以通过 B站 私信「I_Ice冰冰冰」联系我们。',
+    '5. 游戏中的模组是参照社区模组重新制作的，原模组的名称和设计归原作者所有。',
+    '6. 我们原创的代码、界面、披风、玩法等受著作权法保护。禁止：逆向、反编译游戏代码；抓取后未经书面许可公开或分发；搭建仿冒服务器或镜像站；使用作弊程序、改包连接我们的服务器。违反的会被封号，必要时追究法律责任。',
+    '7. 联机时请文明游戏：不骂人、不刷屏、不破坏别人的建筑；房主可以踢人、禁言、封禁，我们也会处理举报。',
+    '8. 账号由你自己保管：LittleSkin 邮箱密码和正版登录得到的凭证只加密保存在你自己的设备上，请不要把账号借给别人。',
+    '9. 服务器可能维护或调整；房间、云存档按说明的时间清理。因不可抗力或第三方原因造成的数据损失，我们会尽力恢复但不承担责任。',
+    '10. 协议更新时会在游戏里再提示一次。问题和建议：游戏里的「反馈问题」，或 B站 私信「I_Ice冰冰冰」。'
+  ],
+  privacy: [
+    '《隐私说明》（2026 年 12 月 19 日更新）',
+    '本游戏是由「I_Ice冰冰冰」与「deepseek」制作的粉丝二创作品，数据主要保存在你自己的设备上。',
+    '我们收集：游戏名、设置、皮肤和披风选择；LittleSkin / 正版角色的登录凭证（用设备码派生的密钥加密后只保存在本机）与账号资料（角色名、UUID、皮肤与披风）；本机的游戏存档与联机记录；你主动提交的反馈和截图。',
+    '联机时：房间名、标签、人数等房间摘要会发布在公共信令主题（公共 MQTT）上；双方的游戏数据通过 WebRTC 点对点直接传输，不经过我们的服务器。',
+    '匿名的性能数据（帧率、设备、显卡、报错，用来改进游戏，可在 选项 → 遥测数据 里关掉）只在配置了统计服务时才会上传；本地版本不会上传任何数据。',
+    '用途：登录、联机、改进游戏。不出售、不用于广告。',
+    '保存多久：房间 30 天没人用就清理；统计 180 天、反馈 365 天后删除；本机数据清除浏览器数据即可删除。',
+    '删除：在「角色」界面删除角色即可删除本机保存的登录和皮肤/披风；在「反馈历史」里删除或清空已保存的反馈。'
+  ]
 };
 
 // ---- step 0: the agreement: a window in the middle ("I have read and agree to 《用户协议》 and 《隐私说明》", the two
@@ -150,8 +171,8 @@ class AgreementScreen extends MenuScreen {
       m = ui.mouse;
     ui.dim(0.35);
     drawCard(c, B.x, B.y, B.w, B.h, false);
-    Font.center(c, this.updated ? '用户协议有更新' : '欢迎来到 OpusMC', cx, B.y + 10, '#FFFFFF');
-    const intro = this.updated ? ['协议内容有调整，请重新阅读并同意后继续游戏。'] : ['这是 UP 主「猫猫虫出动喵」制作的 Minecraft 粉丝二创作品，非官方、永久免费。', '开始之前，请阅读并同意下面的协议。'];
+    Font.center(c, this.updated ? '用户协议有更新' : '欢迎来到 Voxel', cx, B.y + 10, '#FFFFFF');
+    const intro = this.updated ? ['协议内容有调整，请重新阅读并同意后继续游戏。'] : ['这是由「I_Ice冰冰冰」与「deepseek」制作的 Minecraft 粉丝二创作品，非官方、永久免费。', '开始之前，请阅读并同意下面的协议。'];
     intro.forEach((t, i) => Font.center(c, fitText(t, B.w - 16), cx, B.y + 28 + i * 11, '#A0A0A0'));
     // the check row: the box, the words, the two links (blue, underlined; lighter under the pointer)
     const hit = this.rowHit(m.x, m.y);
@@ -1050,6 +1071,88 @@ class DeviceScreen extends MenuScreen {
   onEsc() {}
 }
 
+// ---- 首次启动：同意协议后必须先添加一个角色（离线 / LittleSkin / 正版），才能继续后面的引导 ----
+class RoleFirstScreen extends MenuScreen {
+  constructor(game, next) {
+    super(game, '添加角色');
+    this.next = next;
+    this.pauses = false;
+    this.titleY = 14;
+    this.note = '';
+    this.bad = false;
+    Account.ready.then(() => {
+      if (this.game.ui.screen === this) this.layout();
+    });
+  }
+  hasRole() {
+    return (Account.roles && Account.roles.length > 0) || !!(Account._offlineName && String(Account._offlineName).trim());
+  }
+  layout() {
+    const u = this.game.ui,
+      g = this.game,
+      cx = u.w / 2,
+      W = Math.min(330, u.w - 24),
+      x0 = Math.floor(cx - W / 2);
+    this.widgets = [];
+    const y = Math.min(132, Math.floor(u.h * 0.32));
+    const bw = Math.floor((W - 12) / 3);
+    this.widgets.push(acctBtn(x0, y, bw, 22, '离线角色', () => {
+      g.ui.hideInput();
+      g.ui.open(new OfflineNameScreen(g, this));
+    }, {
+      gold: !Account.roles.length,
+      tip: ['只在本机用的离线角色：起个名字就能继续']
+    }));
+    this.widgets.push(acctBtn(x0 + bw + 6, y, bw, 22, '＋ LittleSkin', () => g.ui.open(new LittleSkinLoginScreen(g, this)), {
+      gold: !Account.roles.some(r => r.provider === 'littleskin'),
+      tip: ['用 LittleSkin 邮箱 + 密码登录，自动获取角色 / 皮肤 / 披风']
+    }));
+    this.widgets.push(acctBtn(x0 + 2 * bw + 12, y, W - 2 * bw - 12, 22, '＋ 正版', () => g.ui.open(new MicrosoftLoginScreen(g, this)), {
+      gold: !Account.roles.some(r => r.provider === 'microsoft'),
+      tip: ['打开微软官方网页用设备码登录，自动获取正版角色 / 皮肤 / 披风']
+    }));
+    const can = this.hasRole();
+    this.widgets.push(acctBtn(cx - 100, u.h - 40, 200, 22, '继续', () => {
+      if (!this.hasRole()) {
+        this.note = '请先添加一个角色（离线 / LittleSkin / 正版）才能继续';
+        this.bad = true;
+        return;
+      }
+      const n = this.next;
+      this.next = null;
+      if (n) n();
+    }, {
+      gold: can,
+      tip: can ? ['已经添加了角色，点这里继续'] : ['先选上面的一种方式添加角色']
+    }));
+  }
+  drawExtra(ui) {
+    const c = ui.ctx,
+      cx = ui.w / 2,
+      W = Math.min(360, ui.w - 24);
+    Font.center(c, '先添加一个角色，才能继续游戏', cx, 50, '#FFFFFF');
+    Font.center(c, fitText('可以选：离线角色（起个名字就行）、LittleSkin 账号、或正版账号（微软官方网页登录）', W), cx, 66, '#A0A0A0');
+    // 已添加的角色 / 离线名字
+    let y = Math.min(132, Math.floor(ui.h * 0.32)) + 36;
+    Font.draw(c, '已添加的角色：', Math.floor(cx - W / 2), y, '#909090');
+    y += 14;
+    let any = false;
+    if (Account._offlineName) {
+      any = true;
+      Font.draw(c, fitText('· 离线角色：' + Account._offlineName, W), Math.floor(cx - W / 2) + 4, y, '#FFFFFF');
+      y += 13;
+    }
+    for (const r of Account.roles || []) {
+      any = true;
+      Font.draw(c, fitText('· ' + (r.provider === 'littleskin' ? 'LittleSkin：' : '正版：') + r.name + (Account.currentId === r.id ? '（当前）' : ''), W), Math.floor(cx - W / 2) + 4, y, '#FFFFFF');
+      y += 13;
+    }
+    if (!any) Font.draw(c, '（还没有）', Math.floor(cx - W / 2) + 4, y, '#808080');
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 56, this.bad ? '#FF6060' : '#A0A0A0');
+  }
+  onEsc() {}
+}
+
 // ---- the whole first run, and the agreement again when it changes ----
 const Onboarding = {
   start(g) {
@@ -1063,11 +1166,13 @@ const Onboarding = {
     const fps = () => g.ui.open(new FpsTestScreen(g, device));
     const quality = () => g.ui.open(new QualityScreen(g, fps));
     const kind = () => g.ui.open(new PlayerKindScreen(g, quality));
+    // 同意协议后先进入角色添加界面：必须添加一个离线 / LittleSkin / 正版角色，才能继续
+    const firstRole = () => g.ui.open(new RoleFirstScreen(g, kind));
     if (s.onboarded) {
       if ((s.legalV || 0) < LEGAL.v) g.ui.open(new AgreementScreen(g, () => g.ui.open(new TitleScreen(g))));
       return;
     }
-    g.ui.open(new AgreementScreen(g, kind));
+    g.ui.open(new AgreementScreen(g, firstRole));
   },
   afterLogin(g) {
     const s = g.settings;

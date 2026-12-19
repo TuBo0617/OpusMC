@@ -43,7 +43,7 @@ BUDGET = 52 * 1048576
 
 
 def get(url, timeout=60):
-    req = urllib.request.Request(url, headers={"User-Agent": "OpusMC/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Voxel/1.0"})
     return urllib.request.urlopen(req, timeout=timeout).read()
 
 

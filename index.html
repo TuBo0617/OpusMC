@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0e0e0e">
-<title>OpusMC</title>
+<title>Voxel</title>
 <!-- B站 Toy JS SDK：加载后全局 window.toy（游戏内 js/toy.js 会优先用它） -->
 <script src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
 <style>
@@ -71,8 +71,8 @@
     </div>
   </div>
 </main>
-<div id="ver">OpusMC · 网页版</div>
-<noscript>需要启用 JavaScript 才能加载 OpusMC。</noscript>
+<div id="ver">Voxel · 26.4.1version1 正式版</div>
+<noscript>需要启用 JavaScript 才能加载 Voxel。</noscript>
 <!-- 构建生成：包体在 CDN 上的地址（不存在时自动退回同源 payload.bin） -->
 <script src="payload.src.js"></script>
 <script>
@@ -129,7 +129,7 @@
       document.open();
       document.write('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-        '<title>OpusMC · 加载失败</title><style>' +
+        '<title>Voxel · 加载失败</title><style>' +
         'html,body{margin:0;height:100%;background:#0e0e0e;color:#eee;font-family:system-ui,sans-serif}' +
         'body{display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}' +
         'h1{font-size:16px;margin:0 0 10px;color:#ff9e9e}p{margin:0;font-size:13px;line-height:1.7;color:#e7c9c9;word-break:break-word}' +
@@ -171,7 +171,7 @@
     SOURCES = s && s.urls && s.urls.length ? s.urls.slice() : ['payload.bin'];
     VERSION = (s && s.ver) || 'local';
     var v = document.getElementById('ver');
-    if (v) v.textContent = 'OpusMC · 网页版' + (s && s.ver ? ' · ' + s.ver : '');
+    if (v) v.textContent = 'Voxel · 26.4.1version1 正式版' + (s && s.ver ? ' · ' + s.ver : '');
   }
   applySrcConfig();
   // 浏览器可能把旧版 payload.src.js 缓存住（GitHub Pages 是 max-age=600）：加载前再取一次 no-store，
@@ -193,8 +193,8 @@
   }
 
   // ---- 本地缓存：下载过一次就存在 Cache Storage 里，刷新/重开直接用本地的 ----
-  var CACHE = 'opusmc-payload';
-  function cacheKey() { return location.origin + '/__opusmc_payload/' + VERSION; }
+  var CACHE = 'voxel-payload';
+  function cacheKey() { return location.origin + '/__voxel_payload/' + VERSION; }
   function cachedPayload() {
     if (!self.caches) return Promise.resolve(null);
     return caches.open(CACHE).then(function (c) {

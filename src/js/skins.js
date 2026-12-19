@@ -10,6 +10,8 @@
 const Skins = (() => {
   const canv = new Map(); // id -> 64 x 64 canvas
   const loading = new Map();
+  // 临时皮肤（账号页选了本地 PNG、还没同步到账号；id 如 tmp:acct）—— setTempSkin 放进来，load 直接读
+  const tempSkins = new Map();
   let presetsP = null;
   function presets() {
     if (self.SKIN_PRESETS) return Promise.resolve(self.SKIN_PRESETS);
@@ -118,6 +120,24 @@ const Skins = (() => {
     canv.delete('f:local');
     loading.delete('f:local');
   }
+  // 临时皮肤（账号页刚选的本地 PNG，还没上传到账号）：id 如 tmp:acct。存的是 data URL，load 里直接读
+  function setTempSkin(id, dataUrl, slim) {
+    tempSkins.set(id, {
+      dataUrl,
+      slim: !!slim
+    });
+    canv.delete(id);
+    loading.delete(id);
+  }
+  // 丢掉某个皮肤的缓存（账号刷新 / 换皮肤后要重新取图；下次 tex() 会重新 load）
+  function forget(id) {
+    canv.delete(id);
+    loading.delete(id);
+    const k = 'skin_' + String(id || '').replace(/[^A-Za-z0-9_:]/g, '_');
+    try {
+      if (typeof window !== 'undefined' && window.game && window.game.renderer && window.game.renderer.entityTex) delete window.game.renderer.entityTex[k];
+    } catch (e) {}
+  }
   // a skin's canvas: 'p:<preset id>', 'f:local' (本地上传的) or 'm:<premium name>'
   function load(id) {
     if (canv.has(id)) return Promise.resolve(canv.get(id));
@@ -148,6 +168,18 @@ const Skins = (() => {
         }
         src = 'data:image/png;base64,' + v.png;
         slim = v.slim;
+      } else if (tempSkins.has(id)) {
+        // 账号页刚选的本地皮肤（还没上传 / 没同步）
+        const t = tempSkins.get(id);
+        src = t.dataUrl;
+        slim = !!t.slim;
+      } else if (/^a:(ls|ms):[0-9a-f]{32}$/.test(id)) {
+        // 账号皮肤（LittleSkin / 正版）：account.js 的 Account.skinFor 去账号取图（已下载好的在内存里）
+        if (typeof Account === 'undefined' || !Account.skinFor) throw new Error('账号未就绪');
+        const d = await Account.skinFor(id);
+        if (!d || !d.dataUrl) throw new Error('账号没有这张皮肤');
+        src = d.dataUrl;
+        slim = !!d.slim;
       } else throw new Error('皮肤编号不对');
       const cv = normalize(await loadImg(src));
       cv.slim = slim;
@@ -229,6 +261,8 @@ const Skins = (() => {
     setLook,
     localSkinData,
     setLocalSkin,
+    setTempSkin,
+    forget,
     modelOf(g, e) {
       const l = lookOf(g, e);
       if (l && l.slim) {

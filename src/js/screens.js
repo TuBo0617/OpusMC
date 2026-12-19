@@ -302,8 +302,11 @@ class TitleScreen extends MenuScreen {
       Font.center(c, q, w / 2, l, '#FFFF55');
     }
     // (the fan-work line, 11-13: shortened when it would meet the left one on a narrow screen, else a row higher)
-    const left = 'OpusMC · 网页里的 Minecraft';
+    const left = 'Voxel · 网页里的 Minecraft';
     Font.draw(c, left, 2, ui.h - 10, '#FFFFFF');
+    // 版本号：右下角（原版标题界面右下角是版本/版权行）。26.4.1version1 内测版 1（同步 Minecraft 26.4）
+    const vr = typeof VOXEL_VERSION_LABEL !== 'undefined' ? VOXEL_VERSION_LABEL : '';
+    if (vr) Font.draw(c, vr, ui.w - 2 - Font.width(vr), ui.h - 10, '#FFFFFF');
 
   }
 }
@@ -1033,7 +1036,15 @@ class OptionsScreen extends MenuScreen {
       h: 20,
       label: '联机…',
       enabled: false
-    }, sub(0, () => '名字：' + nameOf(g), () => new NameScreen(g, this)), sub(1, '声音…', () => new OptionsListScreen(g, this, '声音选项', 'sound')), sub(2, '视频设置…', () => new OptionsListScreen(g, this, '视频设置', 'video')), sub(3, '控制…', () => new OptionsListScreen(g, this, '按键控制', 'controls')), sub(4, '语言…', null), sub(5, '聊天设置…', null), sub(6, '资源包…', null), sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')), sub(8, '遥测数据…', () => new TelemetryScreen(g, this)), sub(9, '制作人员名单与致谢…', () => creditsRoll(g, this)), {
+    }, sub(0, () => '名字：' + nameOf(g), () => new NameScreen(g, this)), sub(1, '声音…', () => new OptionsListScreen(g, this, '声音选项', 'sound')), sub(2, '视频设置…', () => new VideoSettingsScreen(g, this)), sub(3, '控制…', () => new OptionsListScreen(g, this, '按键控制', 'controls')), sub(4, '语言…', null), sub(5, '聊天设置…', null), sub(6, '资源包…', () => new ResourcePacksScreen(g, this)), sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')), sub(8, '遥测数据…', () => new TelemetryScreen(g, this)), sub(9, '制作人员名单与致谢…', () => creditsRoll(g, this)), {
+      x: cx - 100,
+      y: u.h - 51,
+      w: 200,
+      h: 20,
+      label: '关于…',
+      tip: ['作者：I_Ice冰冰冰 · deepseek', 'Voxel 网页版的介绍与作者 B 站主页'],
+      onClick: () => g.ui.open(new AboutScreen(g, this))
+    }, {
       x: cx - 100,
       y: u.h - 27,
       w: 200,
@@ -2312,5 +2323,3044 @@ function toggleFullscreen() {
     if (r && r.then) r.then(lock, () => {});
   } catch (e) {
     no();
+  }
+}
+
+
+// ===========================================================================
+// 26.4 需求 13-15：钠式视频设置（含光影标签页）与资源包界面
+//   · VideoSettingsScreen：常规 / 质量 / 性能 / 高级 / 光影，一页一页的选项，悬停看说明；
+//     能改的选项改完立刻生效（applySettings + saveSettings），做不到的明确标「暂不支持」。
+//   · 光影：内置 4 档 + 导入的简易包（voxel-shader.json）+ Iris/OptiFine 包（兼容层）；
+//     每个包都能「配置」调参数；内置光影的参数接进 shaders.js 的 FX_PARAMS。
+//   · 资源包：原版式「可用 / 已选」两栏，导入 zip / 文件夹里的 block、item 贴图，启用后
+//     直接改图集（renderer.setLayer）并重建图标；存 localStorage，下次启动自动应用。
+// ===========================================================================
+
+// ---- 共用的小画具（圆角面板、换行、按钮） -------------------------------------------------
+function vuiRound(c, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+function vuiBox(c, x, y, w, h, r, fill, stroke, lw) {
+  vuiRound(c, x, y, w, h, r);
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = lw || 1;
+    c.stroke();
+  }
+}
+// 按像素宽度折行（中文逐字断，英文尽量在空格处断），最多 maxLines 行，超出的用 … 收尾
+function vuiWrap(text, maxW, maxLines) {
+  const all = [];
+  for (const para of String(text == null ? '' : text).split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      if (!cur || Font.width(cur + ch) <= maxW) {
+        cur += ch;
+        continue;
+      }
+      const sp = cur.lastIndexOf(' ');
+      if (sp > cur.length * 0.55) {
+        all.push(cur.slice(0, sp));
+        cur = cur.slice(sp + 1) + ch;
+      } else {
+        all.push(cur);
+        cur = ch;
+      }
+    }
+    all.push(cur);
+  }
+  if (all.length <= maxLines) return all;
+  const out = all.slice(0, maxLines);
+  let last = out[maxLines - 1];
+  while (last && Font.width(last + '…') > maxW) last = last.slice(0, -1);
+  out[maxLines - 1] = last + '…';
+  return out;
+}
+// 超宽的文字截断加 …
+function vuiFit(text, maxW) {
+  text = String(text == null ? '' : text);
+  if (Font.width(text) <= maxW) return text;
+  let s = text;
+  while (s.length > 1 && Font.width(s + '…') > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+// 文字画在整数像素上，和游戏里别的文字一样带阴影
+function vuiText(c, text, x, y, color, shadow) {
+  Font.draw(c, String(text == null ? '' : text), Math.round(x), Math.round(y), color || '#FFFFFF', shadow !== false);
+}
+// 通用按钮（标签按钮 / 页脚按钮 / 行内小按钮）。hover 由调用方算好
+function vuiDrawBtn(c, b, hover) {
+  const en = b.enabled !== false;
+  let fill = '#333742',
+    edge = '#565c68';
+  if (b.style === 'primary') {
+    fill = hover && en ? '#3f7fe6' : '#2f66c9';
+    edge = hover && en ? '#9fc3ff' : '#6b9ae8';
+  } else if (b.style === 'danger') {
+    fill = hover && en ? '#a13a3a' : '#7a2c2c';
+    edge = '#b05a5a';
+  } else if (b.style === 'ghost') {
+    fill = hover && en ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
+    edge = hover && en ? '#9fb6e8' : '#4a505c';
+  } else if (hover && en) {
+    fill = '#484e5a';
+    edge = '#8a93a3';
+  }
+  if (!en) {
+    fill = '#25272c';
+    edge = '#3a3d43';
+  }
+  vuiBox(c, b.x, b.y, b.w, b.h, 3, fill, edge, 1);
+  if (b.label !== undefined) {
+    const s = typeof b.label === 'function' ? b.label() : b.label;
+    Font.center(c, vuiFit(s, b.w - 8), b.x + b.w / 2, b.y + (b.h - 8) / 2, en ? '#FFFFFF' : '#7c8087');
+  }
+  if (b.hot) {
+    c.strokeStyle = '#FFFFFF';
+    c.lineWidth = 2;
+    vuiRound(c, b.x - 2, b.y - 2, b.w + 4, b.h + 4, 5);
+    c.stroke();
+  }
+}
+// 生成一个隐藏的 <input type=file>，选完就删掉；回调拿到 File 数组
+function vuiPickFiles(accept, multiple, cb, directory) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  if (accept) inp.accept = accept;
+  if (multiple) inp.multiple = true;
+  if (directory) {
+    inp.setAttribute('webkitdirectory', '');
+    inp.setAttribute('directory', '');
+  }
+  inp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;';
+  inp.onchange = () => {
+    const fs = Array.from(inp.files || []);
+    inp.remove();
+    cb(fs);
+  };
+  document.body.appendChild(inp);
+  inp.click();
+}
+
+// ---- 光影包仓库 + Iris / OptiFine 的 shaders.properties 解析 ------------------------------
+const V_SHADER_BUILTIN_DESC = {
+  1: '无阴影，只保留调色、天空与雾；最流畅。',
+  2: '1024 阴影 + TAA；画质与帧率均衡。',
+  3: '2048 阴影、体积光、水面反射（参考画质）。',
+  4: '更多采样：8 次阴影过滤、16 次体积光采样；最吃显卡。'
+};
+const V_SHADER_BUILTIN_SUB = {
+  1: '内置 · 无阴影，最流畅',
+  2: '内置 · 1024 阴影 + TAA',
+  3: '内置 · 2048 阴影 + 体积光 + 水面反射',
+  4: '内置 · 8 次阴影采样 + 16 次体积光'
+};
+function vuiTextDecode(u8) {
+  try {
+    return new TextDecoder('utf-8').decode(u8);
+  } catch (e) {
+    try {
+      return fflate.strFromU8(u8);
+    } catch (e2) {
+      return '';
+    }
+  }
+}
+// shaders.properties：一行一个 key=value，# 或 ! 开头是注释
+function vuiParseProps(text) {
+  const out = {};
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line[0] === '#' || line[0] === '!') continue;
+    const i = line.indexOf('=');
+    if (i < 0) continue;
+    const k = line.slice(0, i).trim(),
+      v = line.slice(i + 1).trim();
+    if (k) out[k] = v;
+  }
+  return out;
+}
+// lang / *.lang：一行一个 key=value，处理 \n 转义
+function vuiParseLang(text) {
+  const out = {};
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line[0] === '#') continue;
+    const i = line.indexOf('=');
+    if (i <= 0) continue;
+    out[line.slice(0, i).trim()] = line.slice(i + 1).trim().replace(/\\n/g, '\n');
+  }
+  return out;
+}
+function vuiStripExt(name) {
+  return String(name || '').replace(/^.*[\\/]/, '').replace(/\.(zip|json)$/i, '');
+}
+function vuiShaderId() {
+  return 'imp:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+// 一些 Iris 包把阴影分辨率写成 1..4 的档位或像素数：归到 0 / 512 / 1024 / 2048
+function irisShadowRes(v) {
+  const n = Number(v);
+  if (!isFinite(n) || n <= 0) return 0;
+  if (n <= 8) return n >= 4 ? 2048 : n >= 3 ? 1024 : n >= 2 ? 512 : 0;
+  return n >= 1536 ? 2048 : n >= 768 ? 1024 : 512;
+}
+// 从选项名猜它对应内置管线的哪个参数；猜不出来的只保存，不改画面
+function irisMapKind(id) {
+  const k = String(id).toLowerCase();
+  if (/^vl$|volumetric|light.?shaft|god.?ray/.test(k)) return 'vl';
+  if (/shadow.*(distance|dist|range)/.test(k) || k === 'shadowdistance') return 'shadowDist';
+  if (/shadow.*(resolution|size|map|quality)/.test(k) || k === 'shadowres') return 'shadow';
+  if (/shadow.*(sample|filter|taps|soft)/.test(k)) return 'taps';
+  if (/shadow.*(strength|intensity|darkness|opacity)/.test(k)) return 'shadowStrength';
+  if (/^(taa|temporal.*(aa|antialias)?|antialias(ing)?|aa)$/.test(k) || /antialias/.test(k)) return 'antialias';
+  if (/^(clouds?|cloudquality|cloudsquality)$/.test(k)) return 'clouds';
+  if (/water.*(reflect|ssr)|^ssr$|reflections?/.test(k)) return 'ssr';
+  if (/bloom/.test(k)) return 'bloom';
+  if (/saturation/.test(k)) return 'saturation';
+  if (/exposure|brightness/.test(k)) return 'exposure';
+  if (/vignette/.test(k)) return 'vignette';
+  if (/fog.*(density|amount|strength|mult|thick)|fogdensity/.test(k)) return 'fog';
+  if (/specular|highlight/.test(k)) return 'specular';
+  return null;
+}
+// Iris 选项的值 → 内置管线参数的近似值。识别不了的返回 null（只保存）
+function irisToEngine(kind, v, o) {
+  const d = Number(o.def),
+    n = Number(v),
+    str = String(v).toLowerCase(),
+    base = isFinite(d) && d !== 0 ? d : 1,
+    rel = (lo, hi, fallback) => isFinite(n) ? clamp(Math.round(n / base * 100 / 5) * 5, lo, hi) : fallback,
+    on = v === 1 || v === true || n > 0 || /^(true|on|yes|fancy|high|ultra|enabled|1)$/.test(str);
+  switch (kind) {
+    case 'shadowDist':
+      return ['shadowDist', rel(50, 150, 100)];
+    case 'shadow':
+      return ['shadow', irisShadowRes(v)];
+    case 'taps':
+      {
+        if (/^(low|fast|off|0)$/.test(str)) return ['taps', 2];
+        if (/^(medium|normal|1)$/.test(str)) return ['taps', 3];
+        if (/^(high|fancy|2)$/.test(str)) return ['taps', 4];
+        if (/^(ultra|extreme|3)$/.test(str)) return ['taps', 8];
+        return isFinite(n) ? ['taps', clamp(Math.round(n), 1, 8)] : null;
+      }
+    case 'shadowStrength':
+      return ['shadowStrength', clamp(Math.round((n > 0 && n <= 2 ? n * 100 : n) / 5) * 5, 0, 150)];
+    case 'antialias':
+      if (/fxaa/.test(str)) return ['antialias', 'fxaa'];
+      if (v === 0 || v === false || /^(off|false|none|0)$/.test(str)) return ['antialias', 'off'];
+      return ['antialias', 'taa'];
+    case 'clouds':
+      return ['clouds', on ? 1 : 0];
+    case 'ssr':
+      return ['ssr', on ? 1 : 0];
+    case 'bloom':
+      {
+        const pct = isFinite(n) ? d > 0 && d <= 2 ? n / d * 100 : n <= 2 ? n * 100 : n : 100;
+        return ['bloom', clamp(Math.round(pct / 5) * 5, 0, 200)];
+      }
+    case 'saturation':
+      return ['saturation', clamp(rel(50, 150, 100), 50, 150)];
+    case 'exposure':
+      return ['exposure', clamp(rel(60, 140, 100), 60, 140)];
+    case 'vignette':
+      {
+        const pct = isFinite(n) ? n <= 2 ? n * 100 : n : 30;
+        return ['vignette', clamp(Math.round(pct / 5) * 5, 0, 100)];
+      }
+    case 'fog':
+      {
+        const pct = isFinite(n) ? d > 0 && d <= 2 ? n / d * 100 : n <= 2 ? n * 100 : n : 100;
+        return ['fog', clamp(Math.round(pct / 5) * 5, 0, 200)];
+      }
+    case 'specular':
+      return ['specular', clamp(rel(0, 200, 100), 0, 200)];
+    case 'vl':
+      {
+        if (v === false || /^(off|false|none)$/.test(str)) return ['vl', 0];
+        if (v === true) return ['vl', 8];
+        return isFinite(n) ? ['vl', clamp(Math.round(n / 2) * 2, 0, 16)] : null;
+      }
+  }
+  return null;
+}
+// 一组 Iris 选项值 → 写进 settings.fxConfig 的内置管线覆盖
+function irisEngineOverrides(pack, values) {
+  const out = {};
+  for (const o of pack.options || []) {
+    if (!o.map) continue;
+    const v = values && values[o.id] !== undefined ? values[o.id] : o.def;
+    const r = irisToEngine(o.map, v, o);
+    if (r) out[r[0]] = r[1];
+  }
+  return out;
+}
+// 把 Iris 选项的默认值 / profile 里的字符串转成该选项的值
+function irisCoerce(o, raw) {
+  if (o.type === 'toggle') return /^(true|on|yes|1)$/i.test(String(raw)) ? 1 : 0;
+  if (o.type === 'slider') {
+    const n = Number(raw);
+    return isFinite(n) ? clamp(n, o.min, o.max) : o.def;
+  }
+  if (o.type === 'choice' && o.map === 'antialias') {
+    // profile 里常写成 taa=true / false
+    const s = String(raw).toLowerCase();
+    if (/^(true|on|yes|1)$/.test(s)) return 'taa';
+    if (/^(false|off|no|0)$/.test(s)) return 'off';
+    if (/fxaa/.test(s)) return 'fxaa';
+    if (/taa|temporal/.test(s)) return 'taa';
+  }
+  if (o.type === 'choice' && o.values.some(v => typeof v === 'number')) {
+    const n = Number(raw);
+    let best = o.values[0];
+    for (const x of o.values) if (Math.abs(x - n) < Math.abs(best - n)) best = x;
+    return best;
+  }
+  if (o.type === 'choice' && o.values && o.values.length && !o.values.includes(String(raw))) {
+    // 大小写 / 前缀不同：挑最像的
+    const s = String(raw).toLowerCase();
+    const hit = o.values.find(x => String(x).toLowerCase() === s) || o.values.find(x => s.includes(String(x).toLowerCase()) || String(x).toLowerCase().includes(s));
+    if (hit !== undefined) return hit;
+  }
+  return String(raw);
+}
+const ShaderPacks = {
+  KEY: 'mcjs-shader-packs',
+  list: [],
+  loaded: false,
+  load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      const a = JSON.parse(localStorage.getItem(this.KEY) || '[]');
+      if (Array.isArray(a)) this.list = a.filter(p => p && p.id && p.name && (p.kind === 'simple' || p.kind === 'iris'));
+    } catch (e) {
+      this.list = [];
+    }
+  },
+  save() {
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify(this.list));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+  get(id) {
+    this.load();
+    return this.list.find(p => p.id === id) || null;
+  },
+  remove(id) {
+    this.list = this.list.filter(p => p.id !== id);
+    this.save();
+  },
+  builtin(level) {
+    return {
+      id: 'builtin:' + level,
+      kind: 'builtin',
+      level,
+      base: level,
+      name: '内置光影 · ' + FX_NAMES[level],
+      desc: V_SHADER_BUILTIN_DESC[level] || ''
+    };
+  },
+  all() {
+    this.load();
+    const out = [];
+    for (let i = 1; i < FX_NAMES.length; i++) out.push(this.builtin(i));
+    return out.concat(this.list);
+  },
+  // 设置里指的当前包：关掉光影后仍记得上次选的包（列表里圈出它）
+  current(s) {
+    this.load();
+    const id = s.shaderPack;
+    if (id && id.startsWith('builtin:')) {
+      const n = +id.slice(8);
+      if (n >= 1 && n < FX_NAMES.length) return this.builtin(n);
+    }
+    if (id && id !== 'off') {
+      const p = this.get(id);
+      if (p) return p;
+    }
+    return this.builtin(clamp(Math.round(Number(s.shaders)) || 3, 1, FX_NAMES.length - 1));
+  },
+  baseLevel(pack) {
+    return pack.kind === 'builtin' ? pack.level : clamp(Math.round(pack.base) || 3, 1, FX_NAMES.length - 1);
+  },
+  // 内置 / 简易包当前生效的参数（含包里预设、用户覆盖）
+  params(g, pack) {
+    const s = g.settings,
+      base = this.baseLevel(pack);
+    return fxSanitize(base, Object.assign({}, pack.kind === 'simple' ? pack.settings : null, s.fxConfig && s.fxConfig[pack.id] || {}));
+  },
+  // Iris 包的选项值（@profile: 当前配置文件，空 = 自定义）
+  values(g, pack) {
+    const s = g.settings,
+      all = s.fxValues && s.fxValues[pack.id] || {},
+      out = {};
+    for (const o of pack.options || []) out[o.id] = all[o.id] !== undefined ? all[o.id] : o.def;
+    out['@profile'] = all['@profile'] || '';
+    return out;
+  },
+  // 让 settings.fxConfig[pack.id] 和这个包的设置保持一致（shaders.js 只读 fxConfig）
+  ensure(g, pack) {
+    const s = g.settings;
+    s.fxConfig = s.fxConfig || {};
+    if (pack.kind === 'simple') s.fxConfig[pack.id] = fxSanitize(this.baseLevel(pack), Object.assign({}, pack.settings || {}, s.fxConfig[pack.id] || {}));else if (pack.kind === 'iris') {
+      s.fxValues = s.fxValues || {};
+      s.fxConfig[pack.id] = irisEngineOverrides(pack, this.values(g, pack));
+    }
+  },
+  enable(g, pack) {
+    this.ensure(g, pack);
+    g.settings.shaders = this.baseLevel(pack);
+    g.settings.shaderPack = pack.id;
+    g.applySettings();
+    g.saveSettings();
+  },
+  disable(g) {
+    g.settings.shaders = 0;
+    g.applySettings();
+    g.saveSettings();
+  },
+  resetPack(g, pack) {
+    const s = g.settings;
+    if (pack.kind === 'builtin') {
+      if (s.fxConfig) delete s.fxConfig[pack.id];
+    } else if (pack.kind === 'simple') {
+      if (s.fxConfig) delete s.fxConfig[pack.id];
+      this.ensure(g, pack);
+    } else if (pack.kind === 'iris') {
+      if (s.fxValues) delete s.fxValues[pack.id];
+      if (s.fxConfig) delete s.fxConfig[pack.id];
+      this.ensure(g, pack);
+    }
+    g.saveSettings();
+  },
+  // 删除一个导入的包：如果它正被选中/启用，光影回到关闭（内置光影还在）
+  removePack(g, id) {
+    this.remove(id);
+    const s = g.settings;
+    if (s.shaderPack === id) {
+      s.shaders = 0;
+      s.shaderPack = 'off';
+    }
+    if (s.fxConfig) delete s.fxConfig[id];
+    if (s.fxValues) delete s.fxValues[id];
+    g.applySettings();
+    g.saveSettings();
+  },
+  // 解析一个 Iris / OptiFine 包（inside：相对 shaders/ 目录的 文件名 → Uint8Array）
+  buildIris(inside, zipName) {
+    const dec = u8 => vuiTextDecode(u8);
+    const props = vuiParseProps(inside['shaders.properties'] ? dec(inside['shaders.properties']) : '');
+    const langs = Object.keys(inside).filter(p => /^lang\/[^/]+\.lang$/i.test(p));
+    const langFile = langs.find(p => /zh[_-]?cn/i.test(p)) || langs.find(p => /en[_-]?us/i.test(p)) || langs[0];
+    const lang = langFile ? vuiParseLang(dec(inside[langFile])) : {};
+    // 配置文件（profile）
+    const profileNames = String(props.profile || '').split(/\s+/).filter(Boolean);
+    const profileSets = {};
+    for (const n of profileNames) profileSets[n] = {};
+    for (const key of Object.keys(props)) {
+      const m = /^profile\.([^.]+)$/.exec(key);
+      if (!m) continue;
+      const n = m[1];
+      if (!profileSets[n]) {
+        profileNames.push(n);
+        profileSets[n] = {};
+      }
+      const re = /([A-Za-z_][\w.\-]*)=("[^"]*"|'[^']*'|[^\s]+)/g;
+      let t;
+      while (t = re.exec(props[key])) profileSets[n][t[1]] = t[2].replace(/^["']|["']$/g, '');
+    }
+    // 选项集合：所有 option./slider. 定义 + profile 里赋值过的
+    const assigned = new Set();
+    for (const n of profileNames) for (const id of Object.keys(profileSets[n])) assigned.add(id);
+    const known = new Set();
+    for (const key of Object.keys(props)) {
+      const m = /^(?:option|slider)\.([A-Za-z_][\w]*)$/.exec(key);
+      if (m) known.add(m[1]);
+    }
+    for (const id of assigned) known.add(id);
+    // 屏幕（分页）与它们的顺序
+    const screenNames = [];
+    for (const n of String(props.screen || '').split(/\s+/)) if (n && props['screen.' + n] !== undefined && !screenNames.includes(n)) screenNames.push(n);
+    for (const key of Object.keys(props)) {
+      const m = /^screen\.([^.]+)$/.exec(key);
+      if (m && !screenNames.includes(m[1]) && !/^(columns|rows|fullscreen|background|type|size|title)$/.test(m[1])) screenNames.push(m[1]);
+    }
+    const order = [];
+    const add = id => {
+      if (id && known.has(id) && !order.includes(id)) order.push(id);
+    };
+    for (const n of screenNames) {
+      const toks = String(props['screen.' + n] || '').split(/\s+/);
+      for (const t of toks) if (/^[A-Za-z_][A-Za-z0-9_.\-]*$/.test(t)) add(t);
+    }
+    for (const key of Object.keys(props)) {
+      let m = /^slider\.([A-Za-z_][\w]*)$/.exec(key);
+      if (m) add(m[1]);
+      m = /^option\.([A-Za-z_][\w]*)$/.exec(key);
+      if (m) add(m[1]);
+    }
+    for (const id of assigned) add(id);
+    // 每个选项的 schema
+    const options = [];
+    const valsOf = id => {
+      const out = [];
+      for (const n of profileNames) {
+        const set = profileSets[n];
+        if (set[id] !== undefined && !out.includes(set[id])) out.push(set[id]);
+      }
+      return out;
+    };
+    for (const id of order) {
+      const label0 = lang['option.' + id] || lang[id] || id;
+      let label = label0;
+      if (lang['prefix.' + id]) label = lang['prefix.' + id] + ' ' + label;
+      if (lang['suffix.' + id]) label = label + ' ' + lang['suffix.' + id];
+      const desc = lang['tooltip.' + id] || lang['option.' + id + '.tooltip'] || lang['description.' + id] || '';
+      const map = irisMapKind(id);
+      let sp = props['slider.' + id] !== undefined ? String(props['slider.' + id]).trim().split(/\s+/) : null;
+      let min = null,
+        max = null,
+        step = null;
+      if (sp && sp.length >= 2) {
+        min = Number(sp[0]);
+        max = Number(sp[1]);
+        step = sp[2] !== undefined ? Number(sp[2]) : 1;
+        if (![min, max, step].every(isFinite) || step <= 0 || max < min) {
+          min = null;
+          max = null;
+          step = null;
+        }
+      }
+      let def = props['option.' + id];
+      if (def === undefined && props['slider.' + id + '.value'] !== undefined) def = props['slider.' + id + '.value'];
+      if (def === undefined && sp && sp.length >= 4) def = sp[3];
+      const dstr = def === undefined ? '' : String(def).trim(),
+        low = dstr.toLowerCase(),
+        isBool = /^(true|false|on|off|yes|no)$/.test(low),
+        isNum = dstr !== '' && isFinite(Number(dstr));
+      let type,
+        values,
+        vdef;
+      if (min !== null) {
+        type = 'slider';
+        vdef = isNum ? clamp(Number(dstr), min, max) : min;
+      } else if (map === 'antialias') {
+        type = 'choice';
+        values = ['off', 'fxaa', 'taa'];
+        vdef = isBool ? (low === 'true' || low === 'on' ? 'taa' : 'off') : /fxaa/i.test(dstr) ? 'fxaa' : /^(off|none|false|0)$/i.test(dstr) ? 'off' : 'taa';
+      } else if (map === 'shadow') {
+        type = 'choice';
+        values = [0, 512, 1024, 2048];
+        vdef = irisShadowRes(isNum ? Number(dstr) : 1024);
+      } else if (isBool) {
+        type = 'toggle';
+        vdef = low === 'true' || low === 'on' || low === 'yes' ? 1 : 0;
+      } else if (isNum) {
+        // 没写 slider 的数值：按常见量级给一个能拖的范围
+        const n = Number(dstr);
+        type = 'slider';
+        if (map === 'shadowDist') {
+          min = Math.max(16, Math.round(n / 2));
+          max = Math.max(Math.round(n * 2), 256);
+          step = 16;
+        } else if (map === 'taps' || map === 'vl') {
+          min = 0;
+          max = Math.max(16, n * 2);
+          step = 1;
+        } else if (map === 'vignette' || map === 'fog' || map === 'bloom' || map === 'saturation' || map === 'exposure' || map === 'specular' || map === 'shadowStrength') {
+          min = 0;
+          max = Math.max(2, n * 2);
+          step = 0.05;
+        } else {
+          min = Math.min(0, n);
+          max = Math.max(n * 2, 1);
+          step = Number.isInteger(n) ? 1 : 0.05;
+        }
+        vdef = clamp(n, min, max);
+      } else if (map === 'taps' && valsOf(id).length) {
+        type = 'choice';
+        values = valsOf(id).slice();
+        if (dstr && !values.includes(dstr)) values.unshift(dstr);
+        vdef = dstr || values[0];
+      } else if (valsOf(id).length > 1) {
+        type = 'choice';
+        values = valsOf(id).slice();
+        if (dstr && !values.includes(dstr)) values.unshift(dstr);
+        vdef = dstr || values[0];
+      } else {
+        type = 'toggle';
+        vdef = /^(true|on|yes|1|high|fancy|ultra|enabled)$/i.test(dstr) ? 1 : 0;
+      }
+      if (type === 'choice' && !values) values = [];
+      if (type === 'choice' && !values.includes(vdef)) vdef = values[0] !== undefined ? values[0] : dstr;
+      // 枚举值的显示名：lang 里的 value.<选项>.<值>
+      let vlabels = null;
+      if (type === 'choice') {
+        vlabels = {};
+        for (const v of values || []) {
+          const lb = lang['value.' + id + '.' + v] || lang['value.' + id + '.' + String(v).toLowerCase()] || lang['value.' + id + '.' + String(v).toUpperCase()];
+          if (lb) vlabels[v] = lb;
+        }
+      }
+      options.push({
+        id,
+        label: String(label).slice(0, 70),
+        desc: String(desc || '').slice(0, 500),
+        type,
+        min,
+        max,
+        step,
+        values,
+        def: vdef,
+        map,
+        vlabels
+      });
+    }
+    // GLSL 文件数（只用来在界面上说明「这个包有多少着色器」，不运行它们）
+    let glsl = 0,
+      programs = 0;
+    for (const p of Object.keys(inside)) {
+      if (/\.(vsh|fsh|gsh|csh|glsl|vert|frag|comp)$/i.test(p)) glsl++;
+      if (/\.vsh$/i.test(p)) programs++;
+    }
+    const mapped = options.filter(o => o.map).length;
+    return {
+      id: vuiShaderId(),
+      kind: 'iris',
+      name: vuiStripExt(zipName).slice(0, 48) || 'Iris 光影包',
+      src: zipName,
+      base: 3,
+      options,
+      profiles: {
+        names: profileNames,
+        sets: profileSets
+      },
+      notes: {
+        glsl,
+        programs,
+        screens: screenNames.length,
+        options: options.length,
+        mapped,
+        lang: langFile || ''
+      },
+      at: Date.now()
+    };
+  }
+};
+// 从 zip 里挑出光影包所需的文件 → pack 对象；不认识就抛出中文原因
+function vuiShaderFromZip(unz, fileName) {
+  const entries = Object.keys(unz).map(n => ({
+    n: n.replace(/\\/g, '/').replace(/^\.\//, ''),
+    u8: unz[n]
+  })).filter(e => e.u8 && !/\/$/.test(e.n) && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.n));
+  if (!entries.length) throw new Error('zip 是空的');
+  // 1) 简易包：voxel-shader.json
+  const js = entries.find(e => /(^|\/)voxel-shader\.json$/i.test(e.n));
+  if (js) {
+    let obj;
+    try {
+      obj = JSON.parse(vuiTextDecode(js.u8));
+    } catch (e) {
+      throw new Error('voxel-shader.json 不是合法的 JSON：' + (e && e.message || e));
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('voxel-shader.json 的内容必须是一个 JSON 对象');
+    const baseRaw = String(obj.base === undefined ? 'high' : obj.base).toLowerCase();
+    const base = {
+      low: 1,
+      medium: 2,
+      high: 3,
+      ultra: 4
+    }[baseRaw] || clamp(Math.round(Number(baseRaw)) || 3, 1, FX_NAMES.length - 1);
+    return {
+      id: vuiShaderId(),
+      kind: 'simple',
+      name: String(obj.name || vuiStripExt(fileName) || '简易光影包').slice(0, 48),
+      desc: String(obj.description || obj.desc || '').slice(0, 400),
+      base,
+      settings: fxSanitize(base, obj.settings && typeof obj.settings === 'object' ? obj.settings : {}),
+      src: fileName,
+      at: Date.now()
+    };
+  }
+  // 2) Iris / OptiFine：shaders/ 目录（zip 可以多套一层文件夹）
+  const hit = entries.find(e => /(^|\/)shaders\/(shaders\.properties|lang\/[^/]+\.lang|[^/]+\.(vsh|fsh|gsh|csh))$/i.test(e.n));
+  if (hit) {
+    const m = /^(.*?)shaders\/(.+)$/i.exec(hit.n);
+    const prefix = m ? m[1] : '';
+    const inside = {};
+    for (const e of entries) {
+      if (prefix && !e.n.startsWith(prefix)) continue;
+      const rel = e.n.slice(prefix.length);
+      const mm = /^shaders\/(.+)$/i.exec(rel);
+      if (mm) inside[mm[1]] = e.u8;
+    }
+    if (!Object.keys(inside).length) throw new Error('找到了 shaders/ 目录但是里面没有可读的文件');
+    return ShaderPacks.buildIris(inside, fileName);
+  }
+  throw new Error('不是有效的光影包：里面既没有 shaders/ 目录（Iris / OptiFine 光影包），也没有 voxel-shader.json（简易包）');
+}
+// 导入单个文件（zip 或 json）；返回 pack 或抛出带原因的 Error
+async function vuiShaderImportFile(file) {
+  const name = file.name || 'shader.zip';
+  if (/\.json$/i.test(name)) {
+    let obj;
+    try {
+      obj = JSON.parse(await file.text());
+    } catch (e) {
+      throw new Error('JSON 解析失败：' + (e && e.message || e));
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('JSON 内容必须是一个对象（voxel-shader.json 的格式）');
+    const baseRaw = String(obj.base === undefined ? 'high' : obj.base).toLowerCase();
+    const base = {
+      low: 1,
+      medium: 2,
+      high: 3,
+      ultra: 4
+    }[baseRaw] || clamp(Math.round(Number(baseRaw)) || 3, 1, FX_NAMES.length - 1);
+    return {
+      id: vuiShaderId(),
+      kind: 'simple',
+      name: String(obj.name || vuiStripExt(name) || '简易光影包').slice(0, 48),
+      desc: String(obj.description || obj.desc || '').slice(0, 400),
+      base,
+      settings: fxSanitize(base, obj.settings && typeof obj.settings === 'object' ? obj.settings : {}),
+      src: name,
+      at: Date.now()
+    };
+  }
+  if (typeof fflate === 'undefined' || !fflate.unzipSync) throw new Error('zip 解包器（fflate）没有加载，无法读取 zip');
+  if (file.size > 128 * 1024 * 1024) throw new Error('文件太大（超过 128 MB）');
+  let buf;
+  try {
+    buf = new Uint8Array(await file.arrayBuffer());
+  } catch (e) {
+    throw new Error('读不了这个文件：' + (e && e.message || e));
+  }
+  let unz;
+  try {
+    unz = fflate.unzipSync(buf, {
+      filter: f => !/\/$/.test(f.name)
+    });
+  } catch (e) {
+    throw new Error('无法解压：它可能不是 zip 文件，或者已经损坏');
+  }
+  return vuiShaderFromZip(unz, name);
+}
+
+
+// ---- 钠（Sodium）式视频设置：顶部分页 + 一页一页的选项 + 悬停说明 ----------------------------
+// 常规：FOV、画质预设、渲染距离、最大帧率、垂直同步、全屏、界面尺寸、亮度、视角摇晃
+// 质量：图形品质、树叶品质、云、粒子、实体距离、晕影、改进雾效、改进透明（+ 暂不支持的平滑光照/群系混合/天气）
+// 性能：渲染分辨率、动态分辨率、自动画质（+ 暂不支持的线程/区块更新/预渲染限制）
+// 高级：各向异性过滤、Mipmap 级别、抗锯齿/实体阴影（暂不支持）、复制性能报告
+// 光影：内置 4 档 + 导入包，启用/切换/删除/开关，每个包都能「配置」；Iris 包解析 shaders.properties 生成配置
+class VideoSettingsScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '视频设置');
+    this.parent = parent;
+    this.pauses = game.state === 'play';
+    this.tab = 'general';
+    this.tabsDef = [['general', '常规'], ['quality', '质量'], ['performance', '性能'], ['advanced', '高级'], ['shaders', '光影']];
+    this.scroll = 0;
+    this.scrollMax = 0;
+    this.shaderView = 'list';
+    this.configId = null;
+    this.msg = null;
+    this.busy = '';
+    this.hits = [];
+    this.widgets = [];
+    this.tabs = [];
+    this.rows = [];
+    this.footBtns = [];
+    ShaderPacks.load();
+  }
+  kbWidgets() {
+    const out = [];
+    for (const h of this.hits || []) if (h.kb && h.enabled !== false) out.push(h);
+    for (const w of this.widgets || []) out.push(w);
+    return out;
+  }
+  opsFor(tab) {
+    if (tab === 'shaders') return this.shaderOps();
+    if (tab === 'quality') return this.qualityOps();
+    if (tab === 'performance') return this.performanceOps();
+    if (tab === 'advanced') return this.advancedOps();
+    return this.generalOps();
+  }
+  setTab(id) {
+    if (this.tab === id && this.shaderView === 'list') return;
+    this.tab = id;
+    this.scroll = 0;
+    this.shaderView = 'list';
+    this.configId = null;
+    this.msg = null;
+    this._focusW = null;
+    this.layout();
+    if (id === 'shaders') this.revealCurrentPack();
+  }
+  // 切到光影页时把「当前选中的光影包」滚进可见区域（内置「高」默认在第 4 行，不滚会被说明栏挡住）
+  revealCurrentPack() {
+    if (this.tab !== 'shaders' || this.shaderView !== 'list') return;
+    const cur = ShaderPacks.current(this.game.settings),
+      r = this.rows.find(r => r.op.t === 'pack' && r.op.pack.id === cur.id);
+    if (!r) return;
+    const minY = this.CT + 2,
+      maxY = this.CB;
+    if (r.y < minY) {
+      this.scroll = clamp(this.scroll - (minY - r.y) - 20, 0, this.scrollMax);
+      this.layout();
+    } else if (r.y + r.h > maxY) {
+      this.scroll = clamp(this.scroll + (r.y + r.h - maxY) + 10, 0, this.scrollMax);
+      this.layout();
+    }
+  }
+  enterConfig(pack) {
+    this.configId = pack.id;
+    this.shaderView = 'config';
+    this.scroll = 0;
+    this.msg = null;
+    this._focusW = null;
+    this.layout();
+  }
+  afterChange(relayout) {
+    const g = this.game;
+    g.applySettings();
+    g.saveSettings();
+    if (relayout !== false) this.layout();
+  }
+  back() {
+    if (this.shaderView === 'config') {
+      this.shaderView = 'list';
+      this.configId = null;
+      this.scroll = 0;
+      this._focusW = null;
+      this.layout();
+      return;
+    }
+    this.game.saveSettings();
+    this.game.ui.open(this.parent);
+  }
+  onEsc() {
+    this.back();
+  }
+  wheel(ui, dy) {
+    if (!this.scrollMax) return;
+    this.scroll = clamp(this.scroll + Math.sign(dy) * 30, 0, this.scrollMax);
+    this.layout();
+  }
+  mouseDown(ui, mx, my, b) {
+    if (b !== 0) return;
+    for (const h of this.hits) if (h.enabled !== false && ui.hit(h, mx, my)) {
+      Sound.init();
+      Sound.click();
+      h.onClick();
+      return;
+    }
+    super.mouseDown(ui, mx, my, b);
+  }
+  mouseUp(ui, mx, my, b) {
+    const was = !!this.dragging;
+    super.mouseUp(ui, mx, my, b);
+    if (was) this.layout();
+  }
+
+  // ---- 各页的选项表 ------------------------------------------------------------------------
+  generalOps() {
+    const g = this.game,
+      s = g.settings,
+      own = fn => v => {
+        s.preset = 'custom';
+        fn(v);
+      };
+    const order = ['auto', 'low', 'medium', 'high', 'ultra'];
+    return [{
+      t: 'section',
+      name: '显示'
+    }, {
+      t: 'choice',
+      name: '画质预设',
+      values: order,
+      get: () => s.preset || 'custom',
+      fmt: v => v === 'custom' ? '自定义' : (PRESET_NAMES[v] || v) + (v === 'auto' && s.autoPreset ? '（' + PRESET_NAMES[s.autoPreset] + '）' : ''),
+      set: v => {
+        applyPreset(g, v);
+        vsApplyLeaves(g, true);
+      },
+      tip: '自动：按设备性能选择（' + (typeof TouchDevice !== 'undefined' ? TouchDevice.name : '未知设备') + '）。\n低 / 中 / 高 / 极高：一次改好渲染距离、分辨率、云、图形品质、动态分辨率等；手工改过其中一项就会变成「自定义」。'
+    }, {
+      t: 'slider',
+      name: '视场角',
+      min: 30,
+      max: 110,
+      step: 1,
+      get: () => s.fov,
+      set: v => {
+        s.fov = Math.round(v);
+      },
+      fmt: v => {
+        const n = Math.round(v);
+        return n === 70 ? '中 70°' : n === 110 ? '超广角' : n + '°';
+      },
+      tip: '视野的宽窄（原版 FOV）。70° 是默认的「中」，调高两侧能看到更多，但画面会有拉伸感。'
+    }, {
+      t: 'slider',
+      name: '渲染距离',
+      min: 2,
+      max: 16,
+      step: 1,
+      get: () => s.renderDist,
+      set: own(v => s.renderDist = Math.round(v)),
+      fmt: v => Math.round(v) + ' 个区块',
+      tip: '能看见多远的地形（单位：区块，16 格 = 1 区块）。越高越壮观，也越吃显卡和内存；低端设备 4–8 个区块就够了。'
+    }, {
+      t: 'slider',
+      name: '最大帧率',
+      min: 10,
+      max: 260,
+      step: 10,
+      get: () => s.maxFps > 0 ? s.maxFps : 260,
+      set: v => {
+        const f = Math.round(v / 10) * 10;
+        s.maxFps = f >= 260 ? s.maxFps === -1 ? -1 : 0 : f;
+      },
+      fmt: () => s.maxFps > 0 ? s.maxFps + ' fps' : s.maxFps === -1 ? '跟随屏幕' : g.pacer && g.pacer.auto60 ? '自动（60）' : '无限制',
+      tip: '限制每秒最多绘制多少帧，省电、降温、减少风扇声。拉到最右是「无限制」（手机上默认自动 60）；开着垂直同步时，只有低于显示器刷新率的上限才会起作用。'
+    }, {
+      t: 'toggle',
+      name: '垂直同步',
+      get: () => s.vsync !== false,
+      set: v => {
+        s.vsync = !!v;
+      },
+      tip: '开：帧与显示器刷新同步，画面不撕裂、更平滑，但输入延迟略高。\n关：帧一画完就显示，延迟低，但可能撕裂（浏览器还要关闭 GPU 垂直同步才能超过刷新率）。'
+    }, !fsSupported() ? {
+      t: 'disabled',
+      name: '全屏',
+      why: '浏览器不支持',
+      tip: '这个浏览器不支持网页全屏（Fullscreen API）。'
+    } : {
+      t: 'toggle',
+      name: '全屏',
+      get: () => !!fsElement(),
+      set: () => {
+        toggleFullscreen();
+        setTimeout(() => {
+          if (this.game.ui.screen === this) this.layout();
+        }, 250);
+      },
+      tip: '打开 / 退出网页全屏。按 F11 也能全屏，但那是浏览器自己的全屏，和这个开关不同。'
+    }, {
+      t: 'choice',
+      name: '界面尺寸',
+      values: [0, 1, 2, 3, 4],
+      get: () => s.guiScale || 0,
+      set: v => {
+        s.guiScale = v | 0;
+        setTimeout(() => g.ui.resize(), 0);
+      },
+      fmt: v => v ? v + '×' : '自动',
+      tip: '界面（按钮、文字、物品栏）的缩放倍率。自动：用这个窗口能放下的最大倍率。'
+    }, {
+      t: 'slider',
+      name: '亮度',
+      min: 0,
+      max: 1,
+      step: 0.05,
+      get: () => s.gamma,
+      set: v => {
+        s.gamma = Math.round(v * 100) / 100;
+      },
+      fmt: v => v < 0.01 ? '昏暗' : v > 0.99 ? '明亮' : Math.round(v * 100) + '%',
+      tip: '控制世界最暗能暗到什么程度：调高后洞穴、夜晚会更清楚（伽玛值）。它不会让已经明亮的地方过曝。'
+    }, {
+      t: 'toggle',
+      name: '视角摇晃',
+      get: () => !!s.bobbing,
+      set: v => {
+        s.bobbing = !!v;
+      },
+      tip: '走路、疾跑时画面跟着上下晃。容易晕 3D 的玩家可以关掉（不影响移动速度）。'
+    }, {
+      t: 'section',
+      name: '世界与模拟'
+    }, {
+      t: 'disabled',
+      name: '模拟距离',
+      why: '暂不支持',
+      tip: 'Sodium 用模拟距离控制多远的实体、刷怪和方块刻还在运行。本复刻版的实体、刷怪与随机刻都跟着渲染距离走，没有独立的模拟距离——调低渲染距离会同时减轻它们的负担。'
+    }, {
+      t: 'disabled',
+      name: '自动保存指示器',
+      why: '暂不支持',
+      tip: 'Sodium 的自动保存提示。本复刻版存档很小、是瞬时保存的，没有这个提示。'
+    }];
+  }
+  qualityOps() {
+    const g = this.game,
+      s = g.settings,
+      own = fn => v => {
+        s.preset = 'custom';
+        fn(v);
+      };
+    return [{
+      t: 'section',
+      name: '画面质量'
+    }, {
+      t: 'choice',
+      name: '图形品质',
+      values: ['fast', 'fancy'],
+      get: () => s.graphics === 'fast' ? 'fast' : 'fancy',
+      set: own(v => {
+        s.graphics = v;
+        g.graphicsChanged();
+        vsApplyLeaves(g, true);
+      }),
+      fmt: v => v === 'fast' ? '流畅' : '高品质',
+      tip: '流畅：树叶不透明、相邻树叶之间的面不画，森林里更流畅。\n高品质：树叶镂空透光，画面更细致。'
+    }, {
+      t: 'choice',
+      name: '树叶品质',
+      values: ['default', 'fast', 'fancy'],
+      get: () => s.leavesQuality || 'default',
+      set: v => {
+        if (v === 'default') delete s.leavesQuality;else s.leavesQuality = v;
+        g.graphicsChanged();
+        vsApplyLeaves(g, true);
+      },
+      fmt: v => v === 'fast' ? '流畅' : v === 'fancy' ? '高品质' : '默认',
+      tip: 'Sodium 的「树叶」选项：流畅 = 树叶不透明（省性能），高品质 = 树叶镂空透光。\n默认跟随「图形品质」；单独改这里不会改图形品质。'
+    }, {
+      t: 'toggle',
+      name: '云',
+      get: () => !!s.clouds,
+      set: own(v => s.clouds = !!v),
+      tip: '天空中的云是否显示。关掉可以省一点显卡；开光影时还会受「光影 → 配置 → 云」影响。'
+    }, {
+      t: 'choice',
+      name: '粒子效果',
+      values: ['all', 'most', 'medium', 'few'],
+      get: () => s.particleQuality || 'all',
+      set: v => {
+        s.particleQuality = v;
+      },
+      fmt: v => ({
+        all: '全部',
+        most: '较多',
+        medium: '适中',
+        few: '最少'
+      })[v] || v,
+      tip: '同时在画面上的粒子数量上限（爆炸、火焰、雨滴、药水…）。调低能让粒子很多的场景更流畅；已经存在的粒子不会消失。'
+    }, {
+      t: 'slider',
+      name: '实体距离',
+      min: 50,
+      max: 200,
+      step: 10,
+      get: () => s.entityDistance || 100,
+      set: v => {
+        s.entityDistance = Math.round(v);
+      },
+      fmt: v => Math.round(v) + '%',
+      tip: '生物、掉落物等实体的渲染距离倍率（Sodium 的 Entity Distance）。调低会让远处的实体更早消失、帧率更高；调高能看得更远。'
+    }, {
+      t: 'toggle',
+      name: '晕影',
+      get: () => s.vignette !== false,
+      set: v => {
+        s.vignette = !!v;
+        vsApplyVignette(g);
+      },
+      tip: '画面四周的暗角（原版自带的暗角贴图）。关掉后四周不再变暗；光影自己的「镜头暗角」在光影配置里。'
+    }, {
+      t: 'section',
+      name: '视觉增强'
+    }, {
+      t: 'toggle',
+      name: '改进雾效',
+      get: () => s.improvedFog !== false,
+      set: own(v => s.improvedFog = !!v),
+      tip: '雾色在地平线处与天空融合，远处的山不再顶着一层生硬的色带。流畅画质预设下默认关。'
+    }, {
+      t: 'toggle',
+      name: '改进透明',
+      get: () => s.improvedTransparency !== false,
+      set: own(v => s.improvedTransparency = !!v),
+      tip: '半透明方块、水与云跟着雾一起淡出；两个改进都开时云也会融进雾里。流畅画质预设下默认关。'
+    }, {
+      t: 'disabled',
+      name: '平滑光照',
+      why: '始终开启',
+      tip: 'Sodium 里可以关掉方块的环境光遮蔽（平滑光照）。本复刻版的顶点 AO 一直在工作，没有可关的开关。'
+    }, {
+      t: 'disabled',
+      name: '生物群系混合',
+      why: '暂不支持',
+      tip: 'Sodium 按 5×5 方块平滑混合群系颜色（草地、树叶的渐变）。本复刻版每个方块直接取所在群系的颜色，还没有混合；改了要重写网格生成里的染色。'
+    }, {
+      t: 'disabled',
+      name: '天气质量',
+      why: '暂不支持',
+      tip: '本复刻版的雨雪只有一套效果（没有快 / 高品质之分）。'
+    }];
+  }
+  performanceOps() {
+    const g = this.game,
+      s = g.settings,
+      own = fn => v => {
+        s.preset = 'custom';
+        fn(v);
+      };
+    return [{
+      t: 'section',
+      name: '渲染'
+    }, {
+      t: 'slider',
+      name: '渲染分辨率',
+      min: 0.5,
+      max: 1,
+      step: 0.25,
+      get: () => s.resScale,
+      set: own(v => s.resScale = Math.round(v * 100) / 100),
+      fmt: v => Math.round(v * 100) + '%',
+      tip: '3D 画面按多少比例渲染再放大到窗口。50% / 75% 能明显省显卡，画面会糊一点；界面不受影响。'
+    }, {
+      t: 'toggle',
+      name: '动态分辨率',
+      get: () => !!s.dynRes,
+      set: own(v => s.dynRes = !!v),
+      tip: '显卡跟不上时自动降低渲染分辨率（最低 50%），帧率恢复后再慢慢调回。会与「渲染分辨率」相乘。'
+    }, {
+      t: 'toggle',
+      name: '自动画质',
+      get: () => s.autoQuality !== false,
+      set: v => {
+        const on = !!v;
+        s.autoQuality = on;
+        if (!on && s.autoDistBase) {
+          s.renderDist = s.autoDistBase;
+          delete s.autoDistBase;
+        }
+      },
+      tip: '帧率长时间太低时自动降低渲染距离（每次 2 个区块，最低 4），流畅一分钟后调回来。\n关掉后渲染距离只由你手动决定。'
+    }, {
+      t: 'section',
+      name: '区块与线程（Sodium 的「性能」项）'
+    }, {
+      t: 'disabled',
+      name: '区块更新线程',
+      why: '自动',
+      tip: 'Sodium 用更多线程并行构建区块。本复刻版的地形生成线程（1–3 个）与区块工作线程由设备自动分配，暂不可在界面里调。'
+    }, {
+      t: 'disabled',
+      name: '区块更新',
+      why: '暂不支持',
+      tip: 'Sodium 可选「立即 / 稍后 / 推迟」区块更新。本复刻版按每帧预算（约 6 ms）增量构建区块，没有延迟渲染的开关。'
+    }, {
+      t: 'disabled',
+      name: 'CPU 预渲染限制',
+      why: '暂不支持',
+      tip: '浏览器通过 requestAnimationFrame 合成画面，没有可调的 GPU 排队帧数。'
+    }];
+  }
+  advancedOps() {
+    const g = this.game,
+      s = g.settings;
+    return [{
+      t: 'section',
+      name: '纹理'
+    }, {
+      t: 'choice',
+      name: '各向异性过滤',
+      values: [0, 2, 4, 8],
+      get: () => s.aniso || 0,
+      set: v => {
+        s.aniso = v | 0;
+        vsApplyAniso(g);
+      },
+      fmt: v => v ? v + '×' : '关',
+      tip: 'Sodium 的 Anisotropic Filtering：斜着看远处地面时贴图更清晰。需要显卡支持；有些驱动下会把像素画糊掉，所以默认关，最高 8×。'
+    }, {
+      t: 'slider',
+      name: 'Mipmap 级别',
+      min: 0,
+      max: 4,
+      step: 1,
+      get: () => s.mipmap === undefined ? 4 : s.mipmap,
+      set: v => {
+        s.mipmap = Math.round(v);
+        vsApplyMip(g);
+      },
+      fmt: v => v <= 0 ? '关' : Math.round(v) + '×',
+      tip: 'Sodium 的 Mipmap Levels：远处方块贴图使用几级缩小的 mipmap。越高远处越不闪烁、越干净；0 = 关闭，4 = 最高（默认）。'
+    }, {
+      t: 'disabled',
+      name: '抗锯齿',
+      why: '需光影',
+      tip: '原版渲染没有 MSAA。开启光影后可在「光影 → 配置 → 抗锯齿」里选 FXAA、TAA 或关闭。'
+    }, {
+      t: 'disabled',
+      name: '实体阴影',
+      why: '仅光影',
+      tip: '原版渲染没有生物的圆形投影；光影自带实体投影（在光影配置里调阴影相关参数）。'
+    }, {
+      t: 'section',
+      name: '诊断'
+    }, {
+      t: 'action',
+      name: '复制性能报告',
+      btn: '复制',
+      tip: '把最近 240 帧的帧时间、内存、设备信息复制到剪贴板（游戏中按 F3 + L 还能记录 10 秒的完整报告）。',
+      act: () => copyText(PerfMon.report(g, null, 0)).then(ok => g.ui.message(ok ? '性能报告已复制到剪贴板' : '无法写入剪贴板，报告已输出到浏览器控制台', '#FFFF55'))
+    }, {
+      t: 'note',
+      text: '带「暂不支持 / 需光影 / 始终开启 / 自动」的选项只是按 Sodium 的分类摆在这里：悬停能看到本复刻版的实际情况。',
+      color: '#7f8a9c',
+      maxLines: 2
+    }];
+  }
+
+  // ---- 光影页的选项表 ----------------------------------------------------------------------
+  packTip(pack) {
+    if (pack.kind === 'builtin') return pack.desc + '\n点击这一行启用；点「配置」可以调阴影、体积光、泛光、饱和度、曝光等参数。';
+    if (pack.kind === 'simple') {
+      return (pack.desc ? pack.desc + '\n' : '') + '简易光影包：基于内置「' + FX_NAMES[pack.base] + '」档的管线，参数可以在「配置」里继续调。点击这一行启用。';
+    }
+    const n = pack.notes || {};
+    return 'Iris / OptiFine 光影包：' + (n.glsl || 0) + ' 个 GLSL 文件（本复刻版没有 OpenGL 着色器管线，不运行它们；启用后用内置「高」档管线作兼容层）。\n' + '从 shaders.properties 识别到 ' + (n.options || 0) + ' 个配置项，其中 ' + (n.mapped || 0) + ' 个能近似映射到内置管线的参数，其余的只记住数值。\n' + '点击这一行启用；点「配置」调整选项。';
+  }
+  packSub(pack) {
+    if (pack.kind === 'builtin') return V_SHADER_BUILTIN_SUB[pack.level] || pack.desc;
+    if (pack.kind === 'simple') {
+      const d = pack.desc || '';
+      return '简易光影包 · 基础：' + FX_NAMES[pack.base] + (d ? ' · ' + d.slice(0, 30) : '');
+    }
+    const n = pack.notes || {};
+    return 'Iris/OptiFine 兼容层 · 识别 ' + (n.options || 0) + ' 项 / 生效 ' + (n.mapped || 0) + ' 项' + (n.glsl ? ' · ' + n.glsl + ' 个 GLSL' : '');
+  }
+  packWarn(pack) {
+    if (pack.kind !== 'iris') return '';
+    const n = pack.notes || {};
+    return 'Iris/OptiFine 光影包 · 兼容层：本复刻版没有 OpenGL 着色器管线，包里的 ' + (n.glsl || 0) + ' 个 GLSL 程序不会运行，启用后使用内置「高」档光影。\n' + 'shaders.properties 里识别到 ' + (n.options || 0) + ' 个选项（' + (n.mapped || 0) + ' 个会近似映射到内置管线：阴影、体积光、云、泛光、调色等；标「仅保存」的只记住数值）。';
+  }
+  shaderOps() {
+    const g = this.game,
+      s = g.settings,
+      cur = ShaderPacks.current(s),
+      fxOk = !!(g.renderer && g.renderer.fx && g.renderer.fx.ok);
+    if (this.shaderView === 'config' && this.configId) {
+      const pack = ShaderPacks.byId(this.configId) || cur;
+      return this.shaderConfigOps(pack);
+    }
+    const ops = [];
+    if (this.msg) ops.push({
+      t: 'note',
+      text: this.msg.text,
+      color: this.msg.color || '#9fe08f',
+      maxLines: 3
+    });
+    if (this.busy) ops.push({
+      t: 'note',
+      text: this.busy,
+      color: '#ffd479',
+      maxLines: 1
+    });
+    ops.push({
+      t: 'section',
+      name: '光影'
+    });
+    if (!fxOk) ops.push({
+      t: 'note',
+      text: '这台设备 / 浏览器编译不了内置光影（WebGL2 浮点渲染目标不可用），光影包可以导入、配置，但无法开启。',
+      color: '#E8A65A',
+      maxLines: 2
+    });else ops.push({
+      t: 'toggle',
+      name: '启用光影',
+      get: () => s.shaders > 0,
+      set: v => {
+        const pk = ShaderPacks.current(s);
+        if (v) ShaderPacks.enable(g, pk);else ShaderPacks.disable(g);
+      },
+      tip: '光影总开关。关闭后不再运行任何光影包；再打开会回到上次选中的光影包和它的配置。'
+    });
+    ops.push({
+      t: 'note',
+      text: s.shaders > 0 ? '当前：' + cur.name + (cur.kind === 'iris' ? '（Iris 兼容层）' : cur.kind === 'simple' ? '（简易光影包）' : '') : '当前：已关闭（上次选的是 ' + cur.name + '）',
+      color: s.shaders > 0 ? '#9fe08f' : '#9aa6b8',
+      maxLines: 1
+    });
+    ops.push({
+      t: 'section',
+      name: '内置光影（每一档都能「配置」）'
+    });
+    for (let i = 1; i < FX_NAMES.length; i++) ops.push({
+      t: 'pack',
+      pack: ShaderPacks.builtin(i),
+      currentId: cur.id,
+      on: s.shaders > 0 && cur.id === 'builtin:' + i
+    });
+    if (ShaderPacks.list.length) {
+      ops.push({
+        t: 'section',
+        name: '导入的光影包（' + ShaderPacks.list.length + '）'
+      });
+      for (const pk of ShaderPacks.list) ops.push({
+        t: 'pack',
+        pack: pk,
+        currentId: cur.id,
+        on: s.shaders > 0 && cur.id === pk.id
+      });
+    } else ops.push({
+      t: 'note',
+      text: '还没有导入过光影包。支持 Iris / OptiFine 的 zip（里面要有 shaders/ 文件夹）与简易 JSON 包。',
+      color: '#8792a4',
+      maxLines: 2
+    });
+    ops.push({
+      t: 'gap'
+    });
+    ops.push({
+      t: 'action',
+      name: '导入光影包…',
+      btn: '选择文件',
+      tip: '① Iris / OptiFine 光影包：zip（里面有 shaders/ 目录，可含 shaders.properties 与 lang/）——解析出可配置项，使用内置管线作兼容层。\n② 简易光影包：zip 或 .json，含 voxel-shader.json：{"name":"…","base":"high","settings":{"bloom":140,"saturation":120,…}}（参数名同内置光影配置）。\n支持一次选多个文件。',
+      act: () => this.importShaders()
+    });
+    ops.push({
+      t: 'note',
+      text: 'Iris/OptiFine 的 GLSL 着色器无法在浏览器里直接运行：导入后会解析 shaders.properties 的 screen / slider / option / profile 生成配置页面。',
+      color: '#7f8a9c',
+      maxLines: 2
+    });
+    return ops;
+  }
+  shaderConfigOps(pack) {
+    const g = this.game,
+      s = g.settings,
+      active = s.shaders > 0 && ShaderPacks.current(s).id === pack.id;
+    const ops = [];
+    if (this.msg) ops.push({
+      t: 'note',
+      text: this.msg.text,
+      color: this.msg.color || '#9fe08f',
+      maxLines: 2
+    });
+    ops.push({
+      t: 'section',
+      name: pack.name + (active ? ' · 已启用' : '')
+    });
+    if (!active) ops.push({
+      t: 'action',
+      name: '启用这个光影包',
+      btn: '启用',
+      tip: '现在启用的不是它。点这里切过去；配置的改动会立刻生效。',
+      act: () => {
+        if (!(g.renderer && g.renderer.fx && g.renderer.fx.ok)) {
+          this.msg = {
+            text: '这台设备编译不了内置光影，无法启用。',
+            color: '#ff8a80'
+          };
+          return;
+        }
+        ShaderPacks.enable(g, pack);
+        this.msg = {
+          text: '已启用：' + pack.name + (pack.kind === 'iris' ? '（Iris 兼容层）' : ''),
+          color: '#9fe08f'
+        };
+      }
+    });
+    if (pack.kind === 'iris') {
+      const n = pack.notes || {};
+      ops.push({
+        t: 'note',
+        text: this.packWarn(pack),
+        color: '#E8C77A',
+        maxLines: 5
+      });
+      const profs = pack.profiles && pack.profiles.names || [];
+      if (profs.length) {
+        ops.push({
+          t: 'choice',
+          name: '配置文件',
+          values: ['', ...profs],
+          get: () => ShaderPacks.values(g, pack)['@profile'] || '',
+          fmt: v => v || '自定义',
+          set: name => {
+            const all = ShaderPacks.values(g, pack);
+            if (name) {
+              const set = pack.profiles.sets[name] || {};
+              for (const o of pack.options) if (set[o.id] !== undefined) all[o.id] = irisCoerce(o, set[o.id]);
+              all['@profile'] = name;
+            } else all['@profile'] = '';
+            s.fxValues = s.fxValues || {};
+            s.fxValues[pack.id] = all;
+            ShaderPacks.ensure(g, pack);
+          },
+          tip: 'Iris 的 profile（光影包自带的几套预设）。选一个会一次套用它保存的选项值；再单独改任何一项，就变成「自定义」。'
+        });
+      }
+      if (pack.options.length) ops.push({
+        t: 'section',
+        name: '光影包选项（' + pack.options.length + '）'
+      });else ops.push({
+        t: 'note',
+        text: '这个包没有 shaders.properties，或其中没有可识别的 screen / slider / option 配置项；仍可启用（内置「高」档管线，参数默认），或在返回后调内置参数。',
+        color: '#9aa6b8',
+        maxLines: 3
+      });
+      for (const o of pack.options) {
+        const curOf = () => {
+          const vv = g.settings.fxValues && g.settings.fxValues[pack.id];
+          return vv && vv[o.id] !== undefined ? vv[o.id] : o.def;
+        };
+        const setV = v => {
+          s.fxValues = s.fxValues || {};
+          s.fxValues[pack.id] = s.fxValues[pack.id] || {};
+          s.fxValues[pack.id][o.id] = v;
+          delete s.fxValues[pack.id]['@profile'];
+          ShaderPacks.ensure(g, pack);
+        };
+        const pn = o.map ? (FX_PARAMS.find(p => p.k === o.map) || {}).name || o.map : '';
+        const tip = (o.desc ? o.desc + '\n' : 'Iris/OptiFine 的选项（' + o.id + '）。\n') + (o.map ? '兼容层：近似映射到内置光影的「' + pn + '」。' : '兼容层：只保存你的选择，不会改变当前内置管线的画面。');
+        const nm = o.label + (o.map ? '' : '（仅保存）');
+        if (o.type === 'slider') ops.push({
+          t: 'slider',
+          name: nm,
+          min: o.min,
+          max: o.max,
+          step: o.step || 1,
+          get: curOf,
+          set: setV,
+          fmt: v => typeof v === 'number' && !Number.isInteger(v) ? String(Math.round(v * 100) / 100) : String(v),
+          tip
+        });else if (o.type === 'toggle') ops.push({
+          t: 'toggle',
+          name: nm,
+          get: () => !!curOf(),
+          set: v => setV(v ? 1 : 0),
+          tip
+        });else ops.push({
+          t: 'choice',
+          name: nm,
+          values: o.values && o.values.length ? o.values : [o.def],
+          get: curOf,
+          fmt: v => o.map === 'shadow' && typeof v === 'number' ? v ? v + '×' + v : '关' : o.vlabels && o.vlabels[v] ? o.vlabels[v] : String(v),
+          set: setV,
+          tip
+        });
+      }
+    } else {
+      if (pack.kind === 'simple') ops.push({
+        t: 'note',
+        text: '简易光影包（voxel-shader.json）：基础是内置「' + FX_NAMES[pack.base] + '」档' + (pack.desc ? '；' + pack.desc : '') + '。下面是它的默认参数和你改过的值。',
+        color: '#9aa6b8',
+        maxLines: 3
+      });else ops.push({
+        t: 'note',
+        text: '内置光影 · ' + FX_NAMES[pack.level] + '：下面每一项都在这一档的默认值上覆盖；改动保存后立刻生效。',
+        color: '#9aa6b8',
+        maxLines: 2
+      });
+      ops.push({
+        t: 'section',
+        name: '参数'
+      });
+      const base = ShaderPacks.baseLevel(pack);
+      const write = (k, v) => {
+        s.fxConfig = s.fxConfig || {};
+        const cur = Object.assign({}, pack.kind === 'simple' ? pack.settings : null, s.fxConfig[pack.id] || {});
+        cur[k] = v;
+        s.fxConfig[pack.id] = pack.kind === 'simple' ? fxSanitize(base, cur) : cur;
+      };
+      for (const p of FX_PARAMS) {
+        const curOf = () => ShaderPacks.params(g, pack)[p.k];
+        const f = v => p.fmt ? p.fmt(v) : v + (p.unit || '');
+        if (p.kind === 'range') ops.push({
+          t: 'slider',
+          name: p.name,
+          min: p.min,
+          max: p.max,
+          step: p.step,
+          get: curOf,
+          set: v => write(p.k, v),
+          fmt: f,
+          tip: p.tip
+        });else if (p.kind === 'toggle') ops.push({
+          t: 'toggle',
+          name: p.name,
+          get: () => !!curOf(),
+          set: v => write(p.k, v ? 1 : 0),
+          tip: p.tip
+        });else ops.push({
+          t: 'choice',
+          name: p.name,
+          values: p.values,
+          get: curOf,
+          fmt: f,
+          set: v => write(p.k, v),
+          tip: p.tip
+        });
+      }
+    }
+    ops.push({
+      t: 'gap'
+    });
+    ops.push({
+      t: 'action',
+      name: '重置这个光影包的参数',
+      btn: '重置',
+      tip: '把这一包的参数恢复成默认值（内置光影回到这一档的默认；简易包回到 voxel-shader.json 里的值；Iris 包回到它 option.* 的默认值与「自定义」配置文件）。',
+      act: () => {
+        ShaderPacks.resetPack(g, pack);
+        this.msg = {
+          text: '已重置「' + pack.name + '」的参数。',
+          color: '#ffd479'
+        };
+      }
+    });
+    if (pack.kind !== 'builtin') ops.push({
+      t: 'action',
+      name: '删除这个光影包',
+      btn: '删除',
+      tip: '从列表里删除这个导入的光影包（它的配置也一起删掉）。',
+      act: () => this.confirmDeletePack(pack)
+    });
+    return ops;
+  }
+
+  // ---- 导入 / 删除 -------------------------------------------------------------------------
+  importShaders() {
+    vuiPickFiles('.zip,.json,application/zip,application/json', true, files => {
+      if (files && files.length) this.doImportShaders(files);
+    });
+  }
+  async doImportShaders(files) {
+    const g = this.game,
+      s = g.settings;
+    this.busy = '正在读取光影包…（' + files.length + ' 个文件）';
+    this.msg = null;
+    this.layout();
+    let ok = 0,
+      last = null,
+      err = '';
+    for (const f of files) {
+      try {
+        const p = await vuiShaderImportFile(f);
+        const old = ShaderPacks.list.find(x => x.name === p.name);
+        if (old) {
+          p.id = old.id;
+          ShaderPacks.list[ShaderPacks.list.indexOf(old)] = p;
+          if (s.fxConfig) delete s.fxConfig[p.id];
+          if (s.fxValues) delete s.fxValues[p.id];
+        } else ShaderPacks.list.push(p);
+        ok++;
+        last = p;
+      } catch (e) {
+        err = e && e.message || String(e);
+        console.warn('[光影] 导入失败', e);
+      }
+    }
+    ShaderPacks.save();
+    this.busy = '';
+    if (ok) {
+      this.msg = {
+        text: ok === 1 ? '已导入「' + last.name + '」：点它这一行启用，点「配置」调参数。' : '已导入 ' + ok + ' 个光影包：点对应的行启用。',
+        color: '#9fe08f'
+      };
+      if (err) this.msg.text += '（另有文件失败：' + err + '）';
+      g.ui.message(ok === 1 ? '已导入光影包「' + last.name + '」' : '已导入 ' + ok + ' 个光影包', '#7FE08F');
+    } else this.msg = {
+      text: '导入失败：' + err,
+      color: '#ff8a80'
+    };
+    if (this.game.ui.screen === this) this.layout();
+  }
+  confirmDeletePack(pack) {
+    const g = this.game;
+    g.ui.open(new ConfirmScreen(g, '删除光影包', '确定删除“' + pack.name + '”吗？它的配置也会一起删掉。', '删除', ok => {
+      if (ok) {
+        ShaderPacks.removePack(g, pack.id);
+        this.msg = {
+          text: '已删除光影包：' + pack.name,
+          color: '#ffd479'
+        };
+        this.shaderView = 'list';
+        this.configId = null;
+        this.scroll = 0;
+      }
+      g.ui.open(this);
+    }));
+  }
+
+  // ---- 布局 --------------------------------------------------------------------------------
+  layout() {
+    const ui = this.game.ui,
+      g = this.game,
+      W = ui.w,
+      H = ui.h;
+    this.W = W;
+    this.H = H;
+    this.mx = Math.max(8, Math.round((W - 460) / 2));
+    this.PW = W - this.mx * 2;
+    this.CT = 42;
+    this.descTop = H - 47;
+    this.descH = 22;
+    this.FY = H - 22;
+    const CB = this.descTop - 3;
+    this.CB = CB;
+    // 分页按钮
+    const tabW = Math.min(82, Math.floor((this.PW - 12) / 5)),
+      gap = 3,
+      totalT = tabW * 5 + gap * 4,
+      tx0 = Math.round((W - totalT) / 2);
+    this.tabs = this.tabsDef.map(([id, label], i) => ({
+      id,
+      label,
+      x: tx0 + i * (tabW + gap),
+      y: 20,
+      w: tabW,
+      h: 18,
+      kb: false,
+      onClick: () => this.setTab(id)
+    }));
+    // 选项行
+    const ops = this.opsFor(this.tab),
+      rows = [];
+    for (const op of ops) {
+      let h = 26;
+      if (op.t === 'section') h = 18;else if (op.t === 'note') {
+        op._lines = vuiWrap(op.text, this.PW - 14, op.maxLines || 2);
+        h = op._lines.length * 10 + 5;
+      } else if (op.t === 'pack') h = 31;else if (op.t === 'gap') h = 6;
+      rows.push({
+        op,
+        h
+      });
+    }
+    let total = 0;
+    for (const r of rows) total += r.h;
+    this.scrollMax = Math.max(0, total - (CB - this.CT - 2));
+    this.scroll = clamp(this.scroll || 0, 0, this.scrollMax);
+    let y = this.CT + 2 - this.scroll;
+    this.hits = [];
+    this.widgets = [];
+    this.footBtns = [];
+    for (const t of this.tabs) this.hits.push(t);
+    for (const r of rows) {
+      const op = r.op,
+        h = r.h,
+        hh = h - 2;
+      r.x = this.mx;
+      r.y = y;
+      r.w = this.PW;
+      r.h = h;
+      r.hh = hh;
+      const inside = y >= this.CT && y + h <= CB + 3;
+      if (inside) this.addRowHit(r);
+      y += h;
+    }
+    this.rows = rows;
+    // 页脚
+    const cx = W / 2,
+      fy = this.FY;
+    if (this.shaderView === 'config') {
+      this.footBtns.push({
+        x: Math.round(cx - 86),
+        y: fy,
+        w: 80,
+        h: 20,
+        label: '返回列表',
+        kb: true,
+        onClick: () => this.back()
+      }, {
+        x: Math.round(cx + 6),
+        y: fy,
+        w: 80,
+        h: 20,
+        label: '完成',
+        style: 'primary',
+        kb: true,
+        onClick: () => this.done()
+      });
+    } else this.footBtns.push({
+      x: Math.round(cx - 44),
+      y: fy,
+      w: 88,
+      h: 20,
+      label: '完成',
+      style: 'primary',
+      kb: true,
+      onClick: () => this.done()
+    });
+    for (const b of this.footBtns) this.hits.push(b);
+    if (this._focusW && this.kbWidgets().indexOf(this._focusW) < 0) this._focusW = null;
+  }
+  done() {
+    this.game.saveSettings();
+    this.game.ui.open(this.parent);
+  }
+  addRowHit(r) {
+    const op = r.op,
+      x = r.x,
+      y = r.y,
+      w = r.w,
+      hh = r.hh,
+      ctrlW = Math.min(140, Math.max(84, Math.round(w * 0.43))),
+      sx = x + w - ctrlW - 8;
+    if (op.t === 'section' || op.t === 'note' || op.t === 'gap' || op.t === 'disabled') return;
+    if (op.t === 'slider') {
+      const sy = y + Math.round((hh - 14) / 2);
+      const wg = {
+        slider: true,
+        x: sx,
+        y: sy,
+        w: ctrlW,
+        h: 14,
+        value: clamp((op.get() - op.min) / (op.max - op.min), 0, 1),
+        opt: op,
+        label: () => op.name + '：' + op.fmt(op.get()),
+        onChange: nv => {
+          const raw = op.min + nv * (op.max - op.min),
+            step = op.step || 1,
+            val = clamp(Math.round(raw / step) * step, op.min, op.max);
+          op.set(val);
+          wg.value = clamp((op.get() - op.min) / (op.max - op.min), 0, 1);
+          this.afterChange(false);
+        }
+      };
+      this.widgets.push(wg);
+      r.ctrl = {
+        x: sx,
+        y: sy,
+        w: ctrlW,
+        h: 14
+      };
+      return;
+    }
+    const hit = {
+      x,
+      y,
+      w,
+      h: hh,
+      opt: op,
+      kb: true,
+      label: () => op.name,
+      onClick: () => this.activate(op)
+    };
+    if (op.t === 'pack') {
+      // 行内的「配置 / 删除」小按钮：先放进 hits，点它们不会触发整行的启用
+      const subs = [],
+        pk = op.pack;
+      let rx = x + w - 8;
+      const sy = y + Math.round((hh - 16) / 2);
+      if (pk.kind !== 'builtin') {
+        const del = {
+          x: rx - 34,
+          y: sy,
+          w: 34,
+          h: 16,
+          label: '删除',
+          style: 'danger',
+          kb: false,
+          onClick: () => this.confirmDeletePack(pk)
+        };
+        rx -= 34 + 4;
+        subs.unshift(del);
+      }
+      const cfg = {
+        x: rx - 34,
+        y: sy,
+        w: 34,
+        h: 16,
+        label: '配置',
+        style: 'ghost',
+        kb: false,
+        onClick: () => this.enterConfig(pk)
+      };
+      subs.unshift(cfg);
+      r.subs = subs;
+      for (const sb of subs) this.hits.push(sb);
+      r.subRight = x + w - 8 - rx;
+    }
+    this.hits.push(hit);
+  }
+  activate(op) {
+    const g = this.game;
+    if (op.t === 'toggle') {
+      op.set(!op.get());
+      this.afterChange(true);
+    } else if (op.t === 'choice') {
+      const vs = op.values,
+        cur = op.get();
+      let i = vs.indexOf(cur);
+      op.set(vs[(i + 1) % vs.length]);
+      this.afterChange(true);
+    } else if (op.t === 'action') {
+      op.act();
+      this.afterChange(true);
+    } else if (op.t === 'pack') {
+      const pk = op.pack,
+        s = g.settings;
+      const isOn = s.shaders > 0 && ShaderPacks.current(s).id === pk.id;
+      if (isOn) return;
+      if (!(g.renderer && g.renderer.fx && g.renderer.fx.ok)) {
+        this.msg = {
+          text: '这台设备 / 浏览器编译不了内置光影，无法启用。',
+          color: '#ff8a80'
+        };
+        this.layout();
+        return;
+      }
+      ShaderPacks.enable(g, pk);
+      this.msg = {
+        text: '已启用：' + pk.name + (pk.kind === 'iris' ? '（Iris 兼容层：内置「高」档管线，未运行包内 GLSL）' : pk.kind === 'simple' ? '（简易光影包）' : ''),
+        color: '#9fe08f'
+      };
+      g.ui.message('光影已切换到 ' + pk.name, '#7FE08F');
+      this.afterChange(true);
+      // 启用后的提示行会把列表往下挤：把刚选中的这一行滚回可见范围里
+      this.revealCurrentPack();
+    }
+  }
+
+  // ---- 绘制 --------------------------------------------------------------------------------
+  draw(ui) {
+    const c = ui.ctx,
+      g = this.game,
+      W = this.W,
+      H = this.H,
+      mx = this.mx,
+      PW = this.PW;
+    ui.menuBackground();
+    c.fillStyle = 'rgba(6,9,14,0.68)';
+    c.fillRect(0, 0, W, H);
+    Font.center(c, this.shaderView === 'config' ? '光影配置' : this.tab === 'shaders' ? '视频设置 · 光影' : '视频设置', W / 2, 5, '#FFFFFF');
+    // 分页
+    for (const t of this.tabs) {
+      const hov = ui.hit(t),
+        sel = this.tab === t.id;
+      vuiBox(c, t.x, t.y, t.w, t.h, 4, sel ? '#3a6fd0' : hov ? '#3a4050' : 'rgba(35,40,50,0.92)', sel ? '#9fc3ff' : hov ? '#7b8598' : '#454b58', 1);
+      Font.center(c, t.label, t.x + t.w / 2, t.y + (t.h - 8) / 2, sel ? '#FFFFFF' : hov ? '#EEF3FB' : '#AAB3C2');
+    }
+    // 选项列表（裁剪）
+    const hovered = ui.mouse.x >= mx && ui.mouse.x < mx + PW + 4 && ui.mouse.y >= this.CT && ui.mouse.y < this.CB;
+    let hoverRow = null;
+    if (hovered) for (const r of this.rows) if (ui.mouse.y >= r.y && ui.mouse.y < r.y + r.h) {
+      hoverRow = r;
+      break;
+    }
+    c.save();
+    c.beginPath();
+    c.rect(mx - 2, this.CT, PW + 4, this.CB - this.CT);
+    c.clip();
+    for (const r of this.rows) {
+      if (r.y + r.h < this.CT - 2 || r.y > this.CB + 2) continue;
+      this.drawRow(c, ui, r, r === hoverRow);
+    }
+    c.restore();
+    // 滚动条
+    if (this.scrollMax > 0) {
+      const sx = Math.min(W - 5, mx + PW + 2),
+        sh = this.CB - this.CT,
+        th = Math.max(18, Math.round(sh * sh / (sh + this.scrollMax)));
+      c.fillStyle = 'rgba(255,255,255,0.08)';
+      c.fillRect(sx, this.CT, 3, sh);
+      c.fillStyle = 'rgba(160,185,230,0.55)';
+      c.fillRect(sx, this.CT + Math.round((sh - th) * this.scroll / this.scrollMax), 3, th);
+    }
+    // 说明面板
+    let hop = hoverRow ? hoverRow.op : null;
+    if (!hop && this._focusW && this._focusW.opt) hop = this._focusW.opt;
+    const tipStr = hop ? this.tipOf(hop, hoverRow) : '';
+    vuiBox(c, mx, this.descTop, PW, this.descH, 3, 'rgba(10,13,19,0.9)', '#39404d', 1);
+    if (tipStr) {
+      const lines = vuiWrap(tipStr, PW - 12, 2);
+      for (let i = 0; i < lines.length; i++) vuiText(c, lines[i], mx + 6, this.descTop + (lines.length === 1 ? 7 : 2 + i * 10), '#DCE3EE');
+    } else vuiText(c, '将鼠标移到选项上查看说明 · 所有改动都会立即生效并保存', mx + 6, this.descTop + 7, '#8792a4');
+    // 页脚
+    for (const b of this.footBtns) vuiDrawBtn(c, b, ui.hit(b));
+    // 键盘焦点框
+    const fw = this._focusW;
+    if (fw && fw.x !== undefined && fw.w) {
+      c.strokeStyle = '#FFFFFF';
+      c.lineWidth = 2;
+      vuiRound(c, fw.x - 2, fw.y - 2, fw.w + 4, fw.h + 4, 5);
+      c.stroke();
+    }
+  }
+  tipOf(op, row) {
+    if (op.t === 'pack') return this.packTip(op.pack);
+    if (op.t === 'note') return '';
+    return op.tip || '';
+  }
+  drawRow(c, ui, r, hovered) {
+    const op = r.op,
+      x = r.x,
+      y = r.y,
+      w = r.w,
+      hh = r.hh,
+      right = x + w - 8;
+    if (op.t === 'gap') return;
+    if (op.t === 'section') {
+      vuiText(c, op.name, x + 2, y + 5, '#8fa7cc');
+      c.fillStyle = 'rgba(120,140,170,0.2)';
+      c.fillRect(x + 2, y + 15, w - 4, 1);
+      return;
+    }
+    if (op.t === 'note') {
+      const lines = op._lines || vuiWrap(op.text, w - 14, op.maxLines || 2);
+      for (let i = 0; i < lines.length; i++) vuiText(c, lines[i], x + 4, y + 2 + i * 10, op.color || '#9aa6b8');
+      return;
+    }
+    const focused = this._focusW && this._focusW.opt === op;
+    if (hovered || focused) vuiBox(c, x, y, w, hh, 3, hovered ? 'rgba(255,255,255,0.075)' : 'rgba(110,150,240,0.14)', hovered ? 'rgba(255,255,255,0.08)' : null, 1);
+    if (op.t === 'pack') {
+      this.drawPackRow(c, ui, r, hovered);
+      return;
+    }
+    const ctrlW = Math.min(140, Math.max(84, Math.round(w * 0.43))),
+      sx = x + w - ctrlW - 8,
+      maxNameW = sx - (x + 9) - 8;
+    const ny = y + Math.round((hh - 8) / 2);
+    const nameColor = op.t === 'disabled' ? '#8a909b' : hovered || focused ? '#FFFFFF' : '#E9EDF4';
+    vuiText(c, vuiFit(op.name, maxNameW), x + 9, ny, nameColor);
+    if (op.t === 'disabled') {
+      Font.draw(c, vuiFit(op.why || '暂不支持', ctrlW), right - Font.width(vuiFit(op.why || '暂不支持', ctrlW)), ny, '#7d8490');
+      return;
+    }
+    if (op.t === 'slider') {
+      const sw = ctrlW,
+        sh = 14,
+        sy = y + Math.round((hh - sh) / 2),
+        p = clamp((op.get() - op.min) / (op.max - op.min), 0, 1);
+      vuiBox(c, sx, sy, sw, sh, 3, '#12161d', hovered ? '#6b7a94' : '#4a5262', 1);
+      const fw = Math.max(0, Math.round(sw * p));
+      if (fw > 0) {
+        vuiBox(c, sx, sy, Math.max(3, fw), sh, 3, hovered ? '#3d74d2' : '#3265bf', hovered ? '#86b2ff' : '#5b8ce0', 1);
+      }
+      Font.center(c, vuiFit(op.fmt(op.get()), sw - 8), sx + sw / 2, sy + (sh - 8) / 2, '#FFFFFF');
+      return;
+    }
+    if (op.t === 'toggle') {
+      const on = !!op.get(),
+        sw = 24,
+        sh = 12,
+        sy = y + Math.round((hh - sh) / 2),
+        tx = right - sw;
+      Font.draw(c, on ? '开' : '关', tx - 6 - Font.width(on ? '开' : '关'), ny, on ? '#BFEFCB' : '#9AA3B2');
+      vuiBox(c, tx, sy, sw, sh, 6, on ? '#3e8f5a' : '#3a404b', on ? '#7fd49b' : '#5a6270', 1);
+      c.fillStyle = on ? '#E9FFEF' : '#B9C1CF';
+      c.beginPath();
+      c.arc(tx + (on ? sw - 6 : 6), sy + sh / 2, 4.5, 0, Math.PI * 2);
+      c.fill();
+      return;
+    }
+    if (op.t === 'choice') {
+      const bw = Math.min(ctrlW, 132),
+        bx = right - bw,
+        bh = 16,
+        by = y + Math.round((hh - bh) / 2);
+      vuiBox(c, bx, by, bw, bh, 3, hovered ? '#48505e' : '#333842', hovered ? '#9fb6e8' : '#565d6b', 1);
+      Font.center(c, vuiFit(op.fmt(op.get()), bw - 8), bx + bw / 2, by + (bh - 8) / 2, '#FFFFFF');
+      return;
+    }
+    if (op.t === 'action') {
+      const label = op.btn || '›';
+      Font.draw(c, label, right - Font.width(label), ny, hovered ? '#BFD8FF' : '#8FB5F0');
+      return;
+    }
+  }
+  drawPackRow(c, ui, r, hovered) {
+    const op = r.op,
+      pk = op.pack,
+      x = r.x,
+      y = r.y,
+      w = r.w,
+      hh = r.hh;
+    const isCur = op.currentId === pk.id;
+    if (isCur) {
+      vuiBox(c, x, y, w, hh, 3, 'rgba(70,120,220,0.18)', 'rgba(120,170,255,0.38)', 1);
+      c.fillStyle = '#6ea4ff';
+      c.fillRect(x + 1, y + 3, 2, hh - 6);
+    } else if (hovered) vuiBox(c, x, y, w, hh, 3, 'rgba(255,255,255,0.075)', 'rgba(255,255,255,0.09)', 1);
+    // 单选圈
+    const rx = x + 15,
+      ry = y + Math.round((hh - 12) / 2) + 6;
+    c.beginPath();
+    c.arc(rx, ry, 5.5, 0, Math.PI * 2);
+    c.strokeStyle = isCur ? '#9fc3ff' : '#6f798a';
+    c.lineWidth = 1.5;
+    c.stroke();
+    if (op.on) {
+      c.beginPath();
+      c.arc(rx, ry, 3, 0, Math.PI * 2);
+      c.fillStyle = '#6ea4ff';
+      c.fill();
+    }
+    let subRight = w - 8;
+    for (const sb of r.subs || []) subRight = Math.min(subRight, sb.x - 4);
+    const nameW = subRight - (x + 26) - 6;
+    vuiText(c, vuiFit(pk.name, nameW), x + 26, y + 5, isCur ? '#FFFFFF' : '#E9EDF4');
+    vuiText(c, vuiFit(this.packSub(pk), nameW), x + 26, y + 17, isCur ? '#A9C4EE' : '#8B95A6');
+    for (const sb of r.subs || []) vuiDrawBtn(c, sb, ui.hit(sb));
+  }
+}
+
+// 光影页里按 id 取包（内置包不在导入列表里）：ShaderPacks.byId
+ShaderPacks.byId = function (id) {
+  if (!id) return null;
+  if (id.startsWith('builtin:')) {
+    const n = +id.slice(8);
+    return n >= 1 && n < FX_NAMES.length ? this.builtin(n) : null;
+  }
+  return this.get(id);
+};
+
+
+// ---- 资源包（原版式「可用 / 已选」两栏；贴图替换包） ---------------------------------------
+// 支持 Java 版资源包 zip / 文件夹里的 assets/minecraft/textures/block 与 item 下的 PNG：
+// 方块贴图 → 图集对应层；物品贴图 → i_<名字> 层。启用时 renderer.setLayer 写进纹理数组
+// （含 mipmap / 动画帧）并重建物品栏图标；停用 / 排序时从原版像素重新应用。存 localStorage。
+function rpB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s);
+}
+function rpB64Dec(str) {
+  const s = atob(str),
+    u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+function rpMcText(v) {
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return v.map(rpMcText).join('');
+  if (v && typeof v === 'object') return (v.text || '') + (v.extra ? rpMcText(v.extra) : '');
+  return '';
+}
+function rpStripExt(name) {
+  return String(name || '').replace(/^.*[\\/]/, '').replace(/\.(zip|json)$/i, '');
+}
+// 把一张图（或竖直动画条的一帧）用最近邻缩到 16×16，取出 RGBA 字节
+function rpImgPixels(img, sx, sy, sw) {
+  const cv = document.createElement('canvas');
+  cv.width = 16;
+  cv.height = 16;
+  const cx = cv.getContext('2d', {willReadFrequently: true});
+  cx.imageSmoothingEnabled = false;
+  cx.clearRect(0, 0, 16, 16);
+  if (sw) cx.drawImage(img, sx, sy, sw, sw, 0, 0, 16, 16);else cx.drawImage(img, 0, 0, img.width, img.height, 0, 0, 16, 16);
+  return new Uint8Array(cx.getImageData(0, 0, 16, 16).data.buffer.slice(0));
+}
+function rpLoadImage(u8) {
+  return new Promise((res, rej) => {
+    const blob = new Blob([u8], {type: 'image/png'}),
+      url = URL.createObjectURL(blob),
+      img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      res(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      rej(new Error('PNG 解码失败'));
+    };
+    img.src = url;
+  });
+}
+// 一个 zip 里的方块 / 物品贴图 → {name, desc, src, imgs, skipped, filesN}
+async function rpCollectFromZip(file) {
+  if (typeof fflate === 'undefined' || !fflate.unzipSync) throw new Error('zip 解包器（fflate）没有加载，无法读取 zip');
+  if (file.size > 64 * 1024 * 1024) throw new Error('zip 太大（超过 64 MB）');
+  let unz;
+  try {
+    unz = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()), {
+      filter: f => !/\/$/.test(f.name)
+    });
+  } catch (e) {
+    throw new Error('无法解压：它可能不是 zip 文件，或者已经损坏');
+  }
+  let meta = null;
+  const imgs = [];
+  let skipped = 0,
+    filesN = 0;
+  for (const raw of Object.keys(unz)) {
+    const path = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (/(^|\/)(__MACOSX|\.DS_Store)/.test(path)) continue;
+    if (/(^|\/)pack\.mcmeta$/i.test(path)) {
+      try {
+        meta = JSON.parse(vuiTextDecode(unz[raw]));
+      } catch (e) {}
+      continue;
+    }
+    if (!/\.png$/i.test(path)) continue;
+    const m = /^assets\/([^/]+)\/textures\/(block|item)\/(.+)\.png$/i.exec(path) || /^textures\/(block|item)\/(.+)\.png$/i.exec(path);
+    if (!m || m.length === 3 && /^assets\//i.test(path)) {
+      if (/\/textures\//i.test(path)) skipped++;
+      continue;
+    }
+    let ns = 'minecraft',
+      dir,
+      rest;
+    if (m.length === 4) {
+      ns = m[1];
+      dir = m[2].toLowerCase();
+      rest = m[3];
+    } else {
+      dir = m[1].toLowerCase();
+      rest = m[2];
+    }
+    if (ns !== 'minecraft') {
+      skipped++;
+      continue;
+    }
+    const base = rest.split('/').pop();
+    const u8 = unz[raw];
+    if (!u8 || !u8.length || u8.length > 6 * 1024 * 1024) {
+      skipped++;
+      continue;
+    }
+    imgs.push({
+      dir,
+      base,
+      u8,
+      path
+    });
+    filesN++;
+  }
+  let desc = '';
+  try {
+    desc = rpMcText(meta && meta.pack && meta.pack.description).slice(0, 120);
+  } catch (e) {}
+  return {
+    name: desc || rpStripExt(file.name) || '资源包',
+    desc,
+    src: file.name,
+    imgs,
+    skipped,
+    filesN
+  };
+}
+// 文件夹导入（<input webkitdirectory>）：整个文件夹算一个包
+async function rpCollectFromFolder(files) {
+  const root = ((files[0] && files[0].webkitRelativePath) || '资源包').split('/')[0] || '资源包';
+  let meta = null;
+  const imgs = [];
+  let skipped = 0,
+    filesN = 0;
+  for (const f of files) {
+    const full = f.webkitRelativePath || f.name;
+    const rel = full.split('/').slice(1).join('/');
+    if (!rel || /(^|\/)(__MACOSX|\.DS_Store)/.test(rel)) continue;
+    if (/(^|\/)pack\.mcmeta$/i.test(rel)) {
+      try {
+        meta = JSON.parse(await f.text());
+      } catch (e) {}
+      continue;
+    }
+    if (!/\.png$/i.test(rel)) continue;
+    const m = /^assets\/([^/]+)\/textures\/(block|item)\/(.+)\.png$/i.exec(rel) || /^textures\/(block|item)\/(.+)\.png$/i.exec(rel);
+    if (!m) {
+      if (/\/textures\//i.test(rel)) skipped++;
+      continue;
+    }
+    let ns = 'minecraft',
+      dir,
+      rest;
+    if (m.length === 4) {
+      ns = m[1];
+      dir = m[2].toLowerCase();
+      rest = m[3];
+    } else {
+      dir = m[1].toLowerCase();
+      rest = m[2];
+    }
+    if (ns !== 'minecraft') {
+      skipped++;
+      continue;
+    }
+    if (f.size > 6 * 1024 * 1024) {
+      skipped++;
+      continue;
+    }
+    try {
+      imgs.push({
+        dir,
+        base: rest.split('/').pop(),
+        u8: new Uint8Array(await f.arrayBuffer()),
+        path: rel
+      });
+      filesN++;
+    } catch (e) {
+      skipped++;
+    }
+  }
+  let desc = '';
+  try {
+    desc = rpMcText(meta && meta.pack && meta.pack.description).slice(0, 120);
+  } catch (e) {}
+  return {
+    name: desc || root,
+    desc,
+    src: root + '/',
+    imgs,
+    skipped,
+    filesN
+  };
+}
+// 解出一包贴图的像素（16×16 RGBA，动画贴图拆成多帧）
+async function rpBuildPack(col) {
+  if (!col.imgs.length) {
+    throw new Error(col.filesN || col.skipped ? '找到的贴图都对不上本复刻版的路径（需要 assets/minecraft/textures/block 或 item 下的 PNG）' : '没有找到 assets/minecraft/textures/block 或 item 下的 PNG 贴图（可能不是 Java 版资源包）');
+  }
+  if (col.imgs.length > 2500) throw new Error('这个包里的贴图太多了（' + col.imgs.length + ' 张，最多 2500 张）');
+  const px = new Map();
+  let matched = 0,
+    unmatched = 0,
+    skipped = col.skipped || 0,
+    frames = 0;
+  for (const it of col.imgs) {
+    let layer = -1;
+    if (it.dir === 'block') {
+      if (ASSETS.tiles[it.base] !== undefined) layer = ASSETS.tiles[it.base];
+    } else if (ASSETS.tiles['i_' + it.base] !== undefined) layer = ASSETS.tiles['i_' + it.base];else if (ASSETS.tiles[it.base] !== undefined) layer = ASSETS.tiles[it.base];
+    if (layer < 0) {
+      unmatched++;
+      continue;
+    }
+    let img;
+    try {
+      img = await rpLoadImage(it.u8);
+    } catch (e) {
+      skipped++;
+      continue;
+    }
+    try {
+      const anim = it.dir === 'block' && ASSETS.anims ? ASSETS.anims[it.base] | 0 : 0;
+      if (anim > 1) {
+        if (img.height > img.width && img.height % img.width === 0) {
+          const n = Math.min(anim, Math.floor(img.height / img.width));
+          for (let i = 0; i < n; i++) {
+            px.set(layer + i, rpImgPixels(img, 0, i * img.width, img.width));
+            frames++;
+          }
+        } else {
+          const p = rpImgPixels(img, 0, 0, 0);
+          for (let i = 0; i < anim; i++) {
+            px.set(layer + i, p.slice());
+            frames++;
+          }
+        }
+      } else px.set(layer, rpImgPixels(img, 0, 0, 0));
+      matched++;
+    } catch (e) {
+      skipped++;
+    }
+  }
+  if (!matched) throw new Error('找到了 ' + col.imgs.length + ' 张方块 / 物品贴图，但都对不上本复刻版的贴图名（可能是模组包或基岩版资源包）');
+  return {
+    id: 'rp:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: String(col.name || '资源包').slice(0, 48),
+    desc: col.desc || '',
+    src: col.src || '',
+    at: Date.now(),
+    px,
+    stats: {
+      tiles: px.size,
+      files: matched,
+      unmatched,
+      skipped,
+      frames
+    }
+  };
+}
+const ResourcePacks = {
+  KEY: 'mcjs-resource-packs',
+  packs: [],
+  order: [],
+  loaded: false,
+  saveFailed: false,
+  _base: null,
+  _touched: [],
+  load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+      if (!raw || !Array.isArray(raw.packs)) return;
+      const packs = [];
+      for (const p of raw.packs) {
+        if (!p || !p.id || !p.name || !Array.isArray(p.px)) continue;
+        try {
+          packs.push({
+            id: p.id,
+            name: p.name,
+            desc: p.desc || '',
+            src: p.src || '',
+            at: p.at || 0,
+            stats: p.stats || {},
+            px: new Map(p.px.map(([k, v]) => [+k, rpB64Dec(v)]))
+          });
+        } catch (e) {/* 坏掉的一个包不拖累别的 */}
+      }
+      this.packs = packs;
+      this.order = (Array.isArray(raw.order) ? raw.order : []).filter(id => packs.some(p => p.id === id));
+    } catch (e) {
+      console.warn('[资源包] 读取本机存档失败', e);
+    }
+  },
+  save() {
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify({
+        v: 1,
+        packs: this.packs.map(p => ({
+          id: p.id,
+          name: p.name,
+          desc: p.desc,
+          src: p.src,
+          at: p.at,
+          stats: p.stats,
+          px: [...p.px].map(([k, v]) => [k, rpB64(v)])
+        })),
+        order: this.order
+      }));
+      this.saveFailed = false;
+      return true;
+    } catch (e) {
+      this.saveFailed = true;
+      console.warn('[资源包] 保存失败（可能太大）', e);
+      return false;
+    }
+  },
+  get(id) {
+    return this.packs.find(p => p.id === id) || null;
+  },
+  addPack(pack) {
+    const old = this.packs.find(p => p.name === pack.name);
+    if (old) {
+      pack.id = old.id;
+      this.packs[this.packs.indexOf(old)] = pack;
+    } else this.packs.push(pack);
+    return pack;
+  },
+  remove(id) {
+    this.packs = this.packs.filter(p => p.id !== id);
+    this.order = this.order.filter(x => x !== id);
+    this.save();
+  },
+  // 把「已选」按顺序应用到图集；返回 {ok, tiles, packs}
+  apply(g) {
+    const r = g && g.renderer;
+    if (!r || !r.tileData || typeof r.setLayer !== 'function') return {
+      ok: false,
+      reason: '渲染器还没准备好'
+    };
+    if (!this._base) this._base = new Uint8ClampedArray(r.tileData);
+    const base = this._base;
+    // 先把上次改过的层还原成原版贴图
+    for (const k of this._touched || []) {
+      if ((k + 1) * 1024 <= base.length) r.setLayer(k, base.subarray(k * 1024, k * 1024 + 1024));
+    }
+    const touched = new Set();
+    let n = 0;
+    // order 从上到下 = 优先级从高到低 → 从后往前应用，最上面（最后应用）的覆盖赢
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const p = this.get(this.order[i]);
+      if (!p) continue;
+      for (const [k, px] of p.px) {
+        r.setLayer(k, px);
+        touched.add(k);
+      }
+      n++;
+    }
+    this._touched = [...touched];
+    // 物品栏 / 合成 / 方块图标是从贴图预先画好的：重建一次才会变
+    try {
+      if (typeof r.buildIcons === 'function') r.buildIcons();
+    } catch (e) {
+      console.warn('[资源包] 重建图标失败', e);
+    }
+    try {
+      if (g.ui) g.ui.dirtTile = null;
+    } catch (e) {}
+    return {
+      ok: true,
+      tiles: touched.size,
+      packs: n
+    };
+  }
+};
+// 拖放：只要 ResourcePacksScreen 开着就接收拖进来的文件
+let RP_DROP_BOUND = false;
+function rpSetupDrop() {
+  if (RP_DROP_BOUND) return;
+  RP_DROP_BOUND = true;
+  const active = () => {
+    const g = typeof game !== 'undefined' ? game : window.game,
+      s = g && g.ui && g.ui.screen;
+    return s && s instanceof ResourcePacksScreen ? s : null;
+  };
+  document.addEventListener('dragover', e => {
+    if (!active()) return;
+    e.preventDefault();
+    try {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    } catch (err) {}
+  }, false);
+  document.addEventListener('drop', e => {
+    const s = active();
+    if (!s) return;
+    e.preventDefault();
+    let fs = [];
+    try {
+      fs = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    } catch (err) {}
+    s.onDropFiles(fs);
+  }, false);
+}
+class ResourcePacksScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '资源包');
+    this.parent = parent;
+    this.pauses = game.state === 'play';
+    this.availScroll = 0;
+    this.selScroll = 0;
+    this.selSide = 'avail';
+    this.selId = null;
+    this.msg = null;
+    this.busy = '';
+    this.hits = [];
+    this.widgets = [];
+    this.avail = [];
+    this.selected = [];
+    ResourcePacks.load();
+    rpSetupDrop();
+  }
+  kbWidgets() {
+    return (this.hits || []).filter(h => h.kb && h.enabled !== false);
+  }
+  rowsOf() {
+    ResourcePacks.load();
+    const order = ResourcePacks.order.filter(id => ResourcePacks.get(id));
+    this.avail = ResourcePacks.packs.filter(p => !order.includes(p.id));
+    this.selected = order.map(id => ResourcePacks.get(id)).filter(Boolean);
+    this.selected.push({
+      id: '__default__',
+      name: '原版材质（内置）',
+      desc: '游戏自带的默认贴图。永远在已选列表最下面。',
+      kind: 'default',
+      px: new Map()
+    });
+  }
+  back() {
+    this.game.saveSettings();
+    this.game.ui.open(this.parent);
+  }
+  onEsc() {
+    this.back();
+  }
+  mouseDown(ui, mx, my, b) {
+    if (b !== 0) return;
+    for (const h of this.hits) if (h.enabled !== false && ui.hit(h, mx, my)) {
+      Sound.init();
+      Sound.click();
+      h.onClick();
+      return;
+    }
+  }
+  wheel(ui, dy) {
+    const inLeft = ui.mouse.x < this.xL + this.panelW;
+    const d = Math.sign(dy) * 30;
+    if (inLeft) this.availScroll = clamp(this.availScroll + d, 0, this.maxAvail || 0);else this.selScroll = clamp(this.selScroll + d, 0, this.maxSel || 0);
+    this.layout();
+  }
+  layout() {
+    const ui = this.game.ui,
+      W = ui.w,
+      H = ui.h;
+    this.W = W;
+    this.H = H;
+    this.rowsOf();
+    const gap = 38;
+    this.panelW = clamp(Math.round((W - 16 - gap) / 2), 104, 190);
+    const total = this.panelW * 2 + gap;
+    this.xL = Math.round((W - total) / 2);
+    this.xR = this.xL + this.panelW + gap;
+    this.top = 28;
+    this.bottom = H - 46;
+    this.NOTE_Y = H - 42;
+    this.FY = H - 22;
+    const viewH = this.bottom - this.top - 3;
+    this.maxAvail = Math.max(0, this.avail.length * 24 - viewH);
+    this.maxSel = Math.max(0, this.selected.length * 24 - viewH);
+    this.availScroll = clamp(this.availScroll, 0, this.maxAvail);
+    this.selScroll = clamp(this.selScroll, 0, this.maxSel);
+    // 选中项如果不在已选（或反过来）就修一下
+    if (this.selSide === 'avail' && !this.avail.some(p => p.id === this.selId)) this.selId = this.avail.length ? this.avail[0].id : null;
+    if (this.selSide === 'sel' && !this.selected.some(p => p.id === this.selId)) this.selId = this.selected.length ? this.selected[0].id : null;
+    this.hits = [];
+    this.widgets = [];
+    this.availRows = [];
+    this.selRows = [];
+    this.midBtns = [];
+    this.footBtns = [];
+    const mkRows = (list, side, x, scroll, out) => {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i],
+          y = this.top + 2 + i * 24 - scroll,
+          h = 22;
+        const rr = {
+          pack: p,
+          x,
+          y,
+          w: this.panelW,
+          h
+        };
+        out.push(rr);
+        if (y < this.top || y + h > this.bottom) continue;
+        const isDefault = p.id === '__default__';
+        if (!isDefault) {
+          // × 删除（导入的包）：放在行内最右；先入 hits，点 × 不会选中整行
+          const del = {
+            x: x + this.panelW - 18,
+            y: y + 3,
+            w: 15,
+            h: 16,
+            kb: false,
+            onClick: () => this.confirmDeletePack(p)
+          };
+          rr.del = del;
+          this.hits.push(del);
+        }
+        const hit = {
+          x,
+          y,
+          w: this.panelW - (isDefault ? 0 : 16),
+          h,
+          kb: false,
+          opt: p,
+          label: p.name,
+          onClick: () => {
+            this.selSide = side;
+            this.selId = p.id;
+            this.layout();
+          }
+        };
+        rr.hit = hit;
+        this.hits.push(hit);
+      }
+    };
+    mkRows(this.avail, 'avail', this.xL, this.availScroll, this.availRows);
+    mkRows(this.selected, 'sel', this.xR, this.selScroll, this.selRows);
+    // 中间四个按钮
+    const selIdx = ResourcePacks.order.indexOf(this.selId);
+    const fromAvail = this.selSide === 'avail' && !!this.selId,
+      fromSel = this.selSide === 'sel' && !!this.selId && this.selId !== '__default__';
+    const mid = [{
+      label: '启用',
+      enabled: fromAvail,
+      onClick: () => this.enableSelected()
+    }, {
+      label: '停用',
+      enabled: fromSel,
+      onClick: () => this.disableSelected()
+    }, {
+      label: '上移',
+      enabled: fromSel && selIdx > 0,
+      onClick: () => this.moveSelected(-1)
+    }, {
+      label: '下移',
+      enabled: fromSel && selIdx >= 0 && selIdx < ResourcePacks.order.length - 1,
+      onClick: () => this.moveSelected(1)
+    }];
+    const bx = this.xL + this.panelW + Math.round((gap - 34) / 2);
+    mid.forEach((b, i) => {
+      b.x = bx;
+      b.w = 34;
+      b.h = 16;
+      b.y = this.top + 22 + i * 24 + Math.floor(i / 2) * 8;
+      b.style = i === 0 ? 'primary' : 'ghost';
+      b.kb = false;
+      this.midBtns.push(b);
+      if (b.enabled) this.hits.push(b);
+    });
+    // 页脚
+    const f = [{
+      x: this.xL,
+      y: this.FY,
+      w: 86,
+      h: 20,
+      label: '导入资源包…',
+      kb: true,
+      onClick: () => vuiPickFiles('.zip,application/zip', true, fs => {
+        if (fs && fs.length) this.doImport(fs, false);
+      })
+    }, {
+      x: this.xL + 90,
+      y: this.FY,
+      w: 86,
+      h: 20,
+      label: '导入文件夹…',
+      kb: true,
+      onClick: () => vuiPickFiles('', false, fs => {
+        if (fs && fs.length) this.doImport(fs, true);
+      }, true)
+    }, {
+      x: this.xR + this.panelW - 58,
+      y: this.FY,
+      w: 58,
+      h: 20,
+      label: '完成',
+      style: 'primary',
+      kb: true,
+      onClick: () => this.back()
+    }];
+    this.footBtns = f;
+    for (const b of f) this.hits.push(b);
+    if (this._focusW && this.kbWidgets().indexOf(this._focusW) < 0) this._focusW = null;
+  }
+  enableSelected() {
+    const pk = this.avail.find(p => p.id === this.selId);
+    if (!pk) return;
+    if (!ResourcePacks.order.includes(pk.id)) ResourcePacks.order.unshift(pk.id);
+    this.selSide = 'sel';
+    this.selId = pk.id;
+    this.selScroll = 0;
+    ResourcePacks.save();
+    this.applyNow();
+    this.layout();
+  }
+  disableSelected() {
+    if (!this.selId || this.selId === '__default__') return;
+    ResourcePacks.order = ResourcePacks.order.filter(x => x !== this.selId);
+    this.selSide = 'avail';
+    ResourcePacks.save();
+    this.applyNow();
+    this.layout();
+  }
+  moveSelected(dir) {
+    const o = ResourcePacks.order,
+      i = o.indexOf(this.selId);
+    if (i < 0) return;
+    const j = i + dir;
+    if (j < 0 || j >= o.length) return;
+    const t = o[i];
+    o[i] = o[j];
+    o[j] = t;
+    ResourcePacks.save();
+    this.applyNow();
+    this.layout();
+  }
+  applyNow() {
+    const g = this.game;
+    try {
+      const r = ResourcePacks.apply(g);
+      if (r.ok) this.msg = {
+        text: '已应用：' + r.packs + ' 个资源包 · ' + r.tiles + ' 张贴图' + (ResourcePacks.saveFailed ? '（太大，本次会话有效，重启后需重新导入）' : '（已保存，下次启动自动生效）'),
+        color: '#9fe08f'
+      };else this.msg = {
+        text: '暂时不能应用：' + r.reason,
+        color: '#ff8a80'
+      };
+    } catch (e) {
+      console.warn('[资源包] 应用失败', e);
+      this.msg = {
+        text: '应用资源包时出错：' + (e && e.message || e),
+        color: '#ff8a80'
+      };
+    }
+  }
+  confirmDeletePack(pack) {
+    const g = this.game;
+    g.ui.open(new ConfirmScreen(g, '删除资源包', '确定删除“' + pack.name + '”吗？它的贴图和数据会从本机删除。', '删除', ok => {
+      if (ok) {
+        ResourcePacks.remove(pack.id);
+        if (this.selId === pack.id) this.selId = null;
+        this.applyNow();
+      }
+      g.ui.open(this);
+    }));
+  }
+  onDropFiles(files) {
+    if (!files || !files.length) {
+      this.msg = {
+        text: '没有识别到文件：请把资源包的 zip 拖进来，或用下方按钮导入 zip / 文件夹。',
+        color: '#ffd479'
+      };
+      this.layout();
+      return;
+    }
+    this.doImport(files, false);
+  }
+  async doImport(files, isDir) {
+    if (!files || !files.length) return;
+    this.busy = isDir ? '正在读取文件夹里的贴图…' : '正在导入 ' + files.length + ' 个文件…';
+    this.msg = null;
+    this.layout();
+    let ok = 0,
+      last = null;
+    const errs = [];
+    try {
+      if (isDir) {
+        try {
+          const col = await rpCollectFromFolder(files);
+          const pk = await rpBuildPack(col);
+          ResourcePacks.addPack(pk);
+          ok = 1;
+          last = pk;
+        } catch (e) {
+          errs.push(e && e.message || String(e));
+          console.warn('[资源包] 导入失败', e);
+        }
+      } else {
+        for (const f of files) {
+          try {
+            let col;
+            if (/\.zip$/i.test(f.name)) col = await rpCollectFromZip(f);else throw new Error('“' + f.name + '”不是 zip 文件（文件夹请用「导入文件夹…」）');
+            const pk = await rpBuildPack(col);
+            ResourcePacks.addPack(pk);
+            ok++;
+            last = pk;
+          } catch (e) {
+            errs.push(e && e.message || String(e));
+            console.warn('[资源包] 导入失败', e);
+          }
+        }
+      }
+    } finally {
+      this.busy = '';
+    }
+    if (ok) {
+      ResourcePacks.save();
+      this.selSide = 'avail';
+      this.selId = last.id;
+      this.availScroll = 0;
+      const st = last.stats || {};
+      this.msg = {
+        text: '已导入「' + last.name + '」：' + (st.tiles || 0) + ' 张贴图' + (st.skipped ? '，略过 ' + st.skipped + ' 张' : '') + (st.unmatched ? '，' + st.unmatched + ' 张对不上' : '') + '。点「启用」应用。',
+        color: '#9fe08f'
+      };
+      if (errs.length) this.msg.text += '（另有失败：' + errs[0] + '）';
+      this.game.ui.message(ok === 1 ? '已导入资源包「' + last.name + '」' : '已导入 ' + ok + ' 个资源包', '#7FE08F');
+    } else this.msg = {
+      text: '导入失败：' + (errs[0] || '没有可用文件'),
+      color: '#ff8a80'
+    };
+    if (errs.length) console.warn('[资源包] 导入错误', errs);
+    if (this.game.ui.screen === this) this.layout();
+  }
+  draw(ui) {
+    const c = ui.ctx,
+      W = this.W,
+      H = this.H,
+      xL = this.xL,
+      xR = this.xR,
+      pw = this.panelW;
+    ui.menuBackground();
+    c.fillStyle = 'rgba(6,9,14,0.68)';
+    c.fillRect(0, 0, W, H);
+    Font.center(c, '资源包', W / 2, 5, '#FFFFFF');
+    vuiText(c, '可用', xL + 2, 18, '#9fb2d0');
+    vuiText(c, '已选（上面的优先）', xR + 2, 18, '#9fb2d0');
+    // 面板
+    vuiBox(c, xL, this.top, pw, this.bottom - this.top, 3, 'rgba(8,11,16,0.58)', '#3a414e', 1);
+    vuiBox(c, xR, this.top, pw, this.bottom - this.top, 3, 'rgba(8,11,16,0.58)', '#3a414e', 1);
+    c.save();
+    c.beginPath();
+    c.rect(xL, this.top, pw, this.bottom - this.top);
+    c.rect(xR, this.top, pw, this.bottom - this.top);
+    c.clip();
+    for (const r of this.availRows) this.drawRpRow(c, ui, r, 'avail');
+    for (const r of this.selRows) this.drawRpRow(c, ui, r, 'sel');
+    c.restore();
+    // 空状态
+    if (!this.avail.length) {
+      Font.center(c, '没有可用的资源包', xL + pw / 2, this.top + 42, '#9aa6b8');
+      const t = vuiWrap('把 zip 拖到这里，或点下方「导入资源包…」/「导入文件夹…」', pw - 20, 3);
+      for (let i = 0; i < t.length; i++) Font.center(c, t[i], xL + pw / 2, this.top + 58 + i * 11, '#7f8a9c');
+    }
+    // 滚动条
+    const bar = (x, scroll, max) => {
+      if (max <= 0) return;
+      const y0 = this.top + 1,
+        sh = this.bottom - this.top - 2,
+        th = Math.max(16, Math.round(sh * sh / (sh + max)));
+      c.fillStyle = 'rgba(255,255,255,0.06)';
+      c.fillRect(x, y0, 2, sh);
+      c.fillStyle = 'rgba(160,185,230,0.55)';
+      c.fillRect(x, y0 + Math.round((sh - th) * scroll / max), 2, th);
+    };
+    bar(xL + pw - 4, this.availScroll, this.maxAvail);
+    bar(xR + pw - 4, this.selScroll, this.maxSel);
+    // 中间按钮
+    for (const b of this.midBtns) vuiDrawBtn(c, b, ui.hit(b));
+    // 提示 / 消息
+    let note = this.msg;
+    if (this.busy) note = {
+      text: this.busy,
+      color: '#ffd479'
+    };
+    if (note) {
+      const lines = vuiWrap(note.text, W - 12, 2);
+      for (let i = 0; i < lines.length; i++) Font.center(c, lines[i], W / 2, this.NOTE_Y + i * 10, note.color || '#9aa6b8');
+    } else {
+      Font.center(c, '导入 zip / 文件夹 → 选中 → 启用；启用、停用、上下移动都会立即应用并保存。', W / 2, this.NOTE_Y + 4, '#7f8a9c');
+    }
+    for (const b of this.footBtns) vuiDrawBtn(c, b, ui.hit(b));
+    const fw = this._focusW;
+    if (fw && fw.x !== undefined && fw.w) {
+      c.strokeStyle = '#FFFFFF';
+      c.lineWidth = 2;
+      vuiRound(c, fw.x - 2, fw.y - 2, fw.w + 4, fw.h + 4, 5);
+      c.stroke();
+    }
+  }
+  drawRpRow(c, ui, r, side) {
+    const p = r.pack,
+      x = r.x,
+      y = r.y,
+      w = r.w,
+      h = r.h;
+    const sel = this.selSide === side && this.selId === p.id,
+      hov = r.hit && ui.hit(r.hit);
+    if (sel) vuiBox(c, x + 1, y, w - 2, h, 3, 'rgba(70,120,220,0.32)', 'rgba(120,170,255,0.6)', 1);else if (hov) vuiBox(c, x + 1, y, w - 2, h, 3, 'rgba(255,255,255,0.075)', 'rgba(255,255,255,0.1)', 1);
+    const delHover = r.del && ui.hit(r.del);
+    const maxW = w - 12 - (r.del ? 15 : 0);
+    const isDefault = p.id === '__default__';
+    vuiText(c, vuiFit(p.name, maxW), x + 7, y + 7, isDefault ? '#B9C2D0' : sel ? '#FFFFFF' : '#E3E8F0');
+    if (r.del) {
+      Font.center(c, '×', r.del.x + r.del.w / 2, r.del.y + 4, delHover ? '#FF9B9B' : '#7D8797');
+    }
+  }
+}
+
+
+// ---- 新视频选项的落地点（叶子 / 各向异性 / mipmap / 晕影 / 粒子 / 实体距离） ----------------
+// 树叶品质：图形品质 流畅 或 单独选了 树叶品质 流畅 都算流畅
+function vsApplyLeaves(g, dirty) {
+  const s = g.settings;
+  if (typeof setFastLeaves !== 'function') return;
+  const fast = s.graphics === 'fast' || s.leavesQuality === 'fast';
+  let cur = null;
+  try {
+    cur = FAST_LEAVES;
+  } catch (e) {}
+  if (dirty && cur === fast) return;
+  setFastLeaves(fast);
+  if (dirty) {
+    try {
+      if (g.chunkWorker && g.chunkWorker.ready) g.chunkWorker.opts();
+    } catch (e) {}
+    try {
+      if (g.world) for (const ch of g.world.chunks.values()) ch.dirty = typeof ALL_SECTIONS !== 'undefined' ? ALL_SECTIONS : 0xffff;
+    } catch (e) {}
+  }
+}
+// 各向异性过滤：改纹素数组的 TEXTURE_MAX_ANISOTROPY（默认 1 = 关；render.js 本来故意不启用，这里做成可选）
+function vsApplyAniso(g) {
+  const r = g.renderer,
+    gl = r && r.gl;
+  if (!r || !r.texArray || !gl) return;
+  const ext = r.aniso || gl.getExtension('EXT_texture_filter_anisotropic');
+  if (!ext) return;
+  let max = 1;
+  try {
+    max = gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
+  } catch (e) {}
+  const want = clamp(Math.round(Number(g.settings.aniso) || 0), 0, 16),
+    v = want <= 0 ? 1 : Math.min(want, max);
+  const prev = gl.getParameter(gl.ACTIVE_TEXTURE);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, r.texArray);
+  gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, v);
+  gl.activeTexture(prev);
+  // 让下一帧重新绑定纹理 / 缓存失效
+  r.ufEpoch = (r.ufEpoch || 0) + 1;
+  r.texEp = -1;
+}
+// Mipmap 级别：0..4（TEXTURE_MAX_LEVEL）。0 = 只用原始 16×16 的层，4 = 全部 5 级
+function vsApplyMip(g) {
+  const r = g.renderer,
+    gl = r && r.gl;
+  if (!r || !r.texArray || !gl) return;
+  const lvl = clamp(Math.round(g.settings.mipmap === undefined ? 4 : Number(g.settings.mipmap) || 0), 0, 4);
+  const prev = gl.getParameter(gl.ACTIVE_TEXTURE);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, r.texArray);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, lvl);
+  gl.activeTexture(prev);
+  r.ufEpoch = (r.ufEpoch || 0) + 1;
+  r.texEp = -1;
+}
+// 晕影：UI 的暗角贴图在 ui.drawOverlays 里每帧用 renderer.images.vignette 画；关掉时给它换一张 1×1 透明图
+let VS_VIG_CLEAR = null;
+function vsApplyVignette(g) {
+  const r = g.renderer,
+    ui = g.ui;
+  if (!r || !r.images || !ui) return;
+  if (!VS_VIG_CLEAR) {
+    VS_VIG_CLEAR = document.createElement('canvas');
+    VS_VIG_CLEAR.width = 1;
+    VS_VIG_CLEAR.height = 1;
+  }
+  if (g.settings.vignette === false) {
+    if (!r._vigOrig && r.images.vignette) r._vigOrig = r.images.vignette;
+    r.images.vignette = VS_VIG_CLEAR;
+  } else if (r._vigOrig) r.images.vignette = r._vigOrig;
+  ui.vigCanvas = null;
+  ui.vigFull = null;
+}
+// 粒子数量：Sodium 的「粒子效果」。Particles.spawn 原本在 3000 个时才封顶；这里按设置再收紧
+const VS_PARTICLE_CAP = {
+  all: 3000,
+  most: 1600,
+  medium: 800,
+  few: 300
+};
+(() => {
+  if (typeof Particles === 'undefined' || !Particles.prototype || !Particles.prototype.spawn) return;
+  const spawn0 = Particles.prototype.spawn;
+  Particles.prototype.spawn = function (...a) {
+    const p = spawn0.apply(this, a),
+      g = this.game,
+      s = g && g.settings,
+      cap = VS_PARTICLE_CAP[s && s.particleQuality || 'all'] || 3000,
+      L = this.list;
+    if (L.length > cap && L[L.length - 1] === p) L.pop();
+    return p;
+  };
+})();
+// 实体距离：Game.entityViewDist 决定一个实体在多少格内才画（移动版 11-03 的原版规则）；乘上设置倍率
+(() => {
+  if (typeof Game === 'undefined' || !Game.prototype.entityViewDist) return;
+  const view0 = Game.prototype.entityViewDist;
+  Game.prototype.entityViewDist = function (e, vs) {
+    const d = view0.call(this, e, vs),
+      s = this.settings,
+      k = s && s.entityDistance ? clamp(s.entityDistance / 100, 0.25, 4) : 1;
+    return d * k;
+  };
+})();
+// 启动时把新设置（不是默认值的）应用到已初始化的渲染器上；并把上次启用的资源包重新贴上
+(() => {
+  let tries = 0;
+  const boot = () => {
+    const g = window.game;
+    if (!(g && g.renderer && g.renderer.tileData && g.ui && g.state !== 'boot')) {
+      if (++tries < 900) setTimeout(boot, 200);
+      return;
+    }
+    try {
+      vsApplyLeaves(g, true);
+    } catch (e) {
+      console.warn('[视频设置] 应用树叶品质失败', e);
+    }
+    try {
+      vsApplyMip(g);
+    } catch (e) {}
+    try {
+      vsApplyAniso(g);
+    } catch (e) {}
+    try {
+      vsApplyVignette(g);
+    } catch (e) {}
+    // 资源包要重建图标（较慢）：等标题画面稳定了再做
+    setTimeout(() => {
+      try {
+        ResourcePacks.load();
+        if (ResourcePacks.order.length && g.renderer && g.renderer.tileData && g.ui) {
+          const r = ResourcePacks.apply(g);
+          if (r && r.ok) console.info('[资源包] 已应用 ' + r.packs + ' 个包，' + r.tiles + ' 张贴图');
+        }
+      } catch (e) {
+        console.warn('[资源包] 启动时应用失败', e);
+      }
+    }, 700);
+  };
+  setTimeout(boot, 300);
+})();
+
+
+// ---------------------------------------------------------------------------
+// 选项 → 关于：作者（I_Ice冰冰冰 · deepseek）、可点击的 B站 主页、这个网页版的介绍
+// ---------------------------------------------------------------------------
+class AboutScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '关于');
+    this.parent = parent || null;
+    this.pauses = game.state === 'play';
+    this.titleY = 16;
+    this.link = 'https://space.bilibili.com/3546695082183111';
+  }
+  layout() {
+    const u = this.game.ui,
+      cx = u.w / 2,
+      W = Math.min(380, u.w - 24);
+    this.widgets = [{
+      x: cx - W / 2,
+      y: u.h - 84,
+      w: W,
+      h: 20,
+      gold: true,
+      label: '↗ 打开作者 B 站主页（点击跳转）',
+      tip: [this.link, '会在新标签页打开'],
+      onClick: () => {
+        try {
+          window.open(this.link, '_blank', 'noopener,noreferrer');
+        } catch (e) {}
+      }
+    }, {
+      x: cx - 80,
+      y: u.h - 56,
+      w: 160,
+      h: 20,
+      label: '完成',
+      onClick: () => this.game.ui.open(this.parent || new OptionsScreen(this.game, null))
+    }];
+  }
+  drawExtra(ui) {
+    const c = ui.ctx,
+      cx = ui.w / 2,
+      W = Math.min(440, ui.w - 24);
+    let y = 36;
+    Font.center(c, 'Voxel · 网页里的 Minecraft', cx, y, '#FFFFFF');
+    y += 16;
+    Font.center(c, '作者：I_Ice冰冰冰 · deepseek', cx, y, '#FFFF55');
+    y += 14;
+    Font.center(c, 'B 站：https://space.bilibili.com/3546695082183111', cx, y, '#6FB8FF');
+    y += 18;
+    const intro = [
+      '这个网页版是用浏览器直接玩的 Minecraft 粉丝二创作品，非官方、永久免费。',
+      '内容同步到 Minecraft 26.4（冰封洞穴、斑驳森林、废弃营地、探险地图等），',
+      '使用 26.4 官方全景图与加载界面；支持多人联机（联机大厅 / 房间码 / 密码），',
+      'LittleSkin 与正版登录、皮肤与披风、资源包、光影与钠式视频设置、',
+      '完整命令、中文 F3 调试界面和原版式统计信息。',
+      '存档、设置和账号凭证都保存在本机。喜欢的话请支持正版 Minecraft。',
+      '问题和建议：游戏里的「反馈问题」，或 B站 私信作者。'
+    ];
+    for (const t of intro) {
+      Font.center(c, fitText(t, W), cx, y, '#C8C8C8');
+      y += 13;
+    }
+  }
+  onEsc() {
+    this.game.ui.open(this.parent || new OptionsScreen(this.game, null));
   }
 }

@@ -1,5 +1,12 @@
 'use strict';
 
+// 当前正式版本号（F3 顶行、反馈记录、反馈文件名共用；公告 news.js 里最新的 26.4.1version1 正式版，换版本时改这里）
+// 同步 Mojang 版本号：Minecraft 26.4（world_version 5136 / protocol 778 / 资源包 104.0 / 数据包 129.0）。
+// 正式版：VOXEL_CHANNEL 留空，显示成 26.4.1version1 正式版。
+const VOXEL_VERSION = '26.4.1version1';
+const VOXEL_CHANNEL = '正式版';
+const VOXEL_VERSION_LABEL = VOXEL_VERSION + ' ' + VOXEL_CHANNEL;
+
 // ---------------------------------------------------------------------------
 // Performance: frame pacing (最大帧率 / 垂直同步), the time each frame may spend on chunk work, the
 // performance overlay on the F3 screen (frame-time graph, where the time goes, memory), the performance
@@ -395,7 +402,8 @@ const PerfMon = {
       m = /^ANGLE \((?:[^,]*), (.*?)(?: \(0x[0-9A-Fa-f]+\))?(?: Direct3D.*| OpenGL.*| Metal.*| Vulkan.*)?, [^,]*\)$/.exec(s);
     return (m ? m[1] : s).replace(/^(NVIDIA|AMD|Intel\(R\)) /, '').slice(0, 40);
   },
-  // the right-hand column of the F3 screen
+  // the right-hand column of the F3 screen: performance, memory and the device - vanilla's right column (Mem,
+  // Display, GPU ...) plus the frame-time / chunk-worker figures this game has always shown there
   lines(g) {
     const P = g.pacer,
       s = this.summary(),
@@ -406,36 +414,48 @@ const PerfMon = {
       r0 = v => v == null || isNaN(v) ? '-' : Math.round(v);
     const L = [];
     const mode = P.vsync ? '垂直同步' + (P.limit ? ' ' + P.limit : '') : P.limit ? '上限 ' + P.limit : '无限制';
-    L.push(`${mode} · 刷新 ${r0(1000 / P.refresh)} Hz`);
+    L.push(`帧率模式：${mode} · 刷新 ${r0(1000 / P.refresh)} Hz` + (P.afkOn ? ' · 无操作限制中' : ''));
     if (s) {
-      L.push(`帧 ${f1(s.avg)} ms  P95 ${f1(s.p95)}  最慢 ${f1(s.max)}`);
-      L.push(`主线程 区块 ${f1(s.chunk)} 渲染 ${f1(s.render)} 其他 ${f1(s.cpu - s.chunk - s.render)}`);
+      L.push(`帧时间：${f1(s.avg)} ms  P95 ${f1(s.p95)}  最慢 ${f1(s.max)}`);
+      L.push(`主线程：区块 ${f1(s.chunk)}  渲染 ${f1(s.render)}  其他 ${f1(s.cpu - s.chunk - s.render)} ms`);
     }
     const ga = this.gpuAvg();
-    L.push(`区块预算 ${f1(P.budget())} ms` + (P.backoff < 0.99 ? `（回退 ${r0(P.backoff * 100)}%）` : '') + `  显卡 ${ga == null ? this.ext === null ? '-' : '…' : f1(ga) + ' ms'}`);
+    L.push(`区块预算：${f1(P.budget())} ms` + (P.backoff < 0.99 ? `（回退 ${r0(P.backoff * 100)}%）` : '') + ` 显卡：${ga == null ? this.ext === null ? '-' : '…' : f1(ga) + ' ms'}`);
     if (cw && cw.stats) {
       const st = cw.stats;
-      L.push(`区块线程 ${r0(st.busy / st.span * 100)}%  装饰 ${st.nDecorate}/s  网格 ${st.nMesh}/s`);
+      L.push(`区块线程：忙 ${r0(st.busy / st.span * 100)}%  装饰 ${st.nDecorate}/s  网格 ${st.nMesh}/s`);
     }
-    // memory in use, in yellow
+    if (g.net) {
+      const n = g.net;
+      L.push(`联机：区块 ${n.stats.chunks}  实体 ${n.ents.size}  未显示的实体 ${[...n.unknown.values()].reduce((s, v) => s + v, 0)}  缺少方块 ${n.missing.size} 种`);
+    }
+    // memory in use, in yellow (vanilla's Mem line is yellow); only what web pages can measure: the task manager's
+    // figure for the tab also holds the browser's own buffers, canvases, freed memory it keeps for reuse, and the GPU
     MemMon.update();
     const Y = text => ({
       text,
       color: '#FFFF55'
     });
-    // (only what web pages can measure: the task manager's figure for the tab also holds the browser's own
-    // buffers, canvases, freed memory it keeps for reuse, and the GPU process)
-    L.push(Y(`运存 主线程 JS 堆：${MemMon.heap != null ? r0(MemMon.heap) + ' / ' + r0(MemMon.heapAlloc) + ' MB' : '浏览器不提供'}`));
-    if (MemMon.all != null) L.push(Y(`运存 全部 JS（含后台线程）：${r0(MemMon.all)} MB`));
-    L.push(`区块数据 ${r0(m.chunks)} MB`);
-    L.push(`地形显存 ${r0(m.mesh)} / ${r0(m.meshAlloc)} MB`);
-    L.push(`${r.canvas.width}x${r.canvas.height} (${r0(r.resScale * 100)}%)  ${PRESET_NAMES[g.settings.preset] || '自定义'}·${g.settings.graphics === 'fast' ? '流畅' : '高品质'}`);
-    if (g.net) {
-      const n = g.net;
-      L.push(`联机：区块 ${n.stats.chunks}  实体 ${n.ents.size}  未显示的实体 ${[...n.unknown.values()].reduce((s, v) => s + v, 0)}  缺少方块 ${n.missing.size} 种`);
-    }
-    L.push(this.gpuShort(r.gl));
-    L.push(`${navigator.hardwareConcurrency || '?'} 线程 · ${TouchDevice.name}`);
+    L.push(Y(`内存：主线程 JS 堆 ${MemMon.heap != null ? r0(MemMon.heap) + ' / ' + r0(MemMon.heapAlloc) + ' MB' : '浏览器不提供'}`));
+    if (MemMon.all != null) L.push(Y(`内存：全部 JS（含后台线程）${r0(MemMon.all)} MB`));
+    L.push(`区块数据：${r0(m.chunks)} MB  地形显存：${r0(m.mesh)} / ${r0(m.meshAlloc)} MB`);
+    L.push(`画面：${r.canvas.width}x${r.canvas.height}（${r0(r.resScale * 100)}%）· ${PRESET_NAMES[g.settings.preset] || '自定义'} · ${g.settings.graphics === 'fast' ? '流畅' : '精细'}`);
+    const ui = g.ui;
+    if (ui) L.push(`屏幕：${window.innerWidth}x${window.innerHeight} · 缩放 ${r0(ui.scale / (ui.dpr || 1) * 100)}% · 像素比 ${window.devicePixelRatio || 1}`);
+    // the device line: what it is (vanilla: CPU, Display, GPU), the GPU's shortened name instead of its ANGLE string
+    const dev = [];
+    if (typeof TouchDevice !== 'undefined' && TouchDevice.name) dev.push(TouchDevice.name);
+    if (navigator.hardwareConcurrency) dev.push(navigator.hardwareConcurrency + ' 线程');
+    dev.push(this.gpuShort(r.gl));
+    dev.push(F3View.browser());
+    L.push('设备：' + dev.join(' · '));
+    try {
+      if (typeof Sound !== 'undefined' && Sound.buffers) {
+        const ev = typeof SOUNDS !== 'undefined' && SOUNDS && SOUNDS.events ? Object.keys(SOUNDS.events).length : 0;
+        L.push(`声音：缓存 ${Sound.buffers.size} 个` + (ev ? ` / 事件 ${ev} 种` : '') + ` · 音乐：${Sound.musicName || (Sound.ctx ? '无' : '未启动')}`);
+      }
+    } catch (e) {}
+    L.push('F3 + Q：查看调试按键');
     return L;
   },
   // the frame-time graph (vanilla's F3 chart): one bar per frame, lines at the target and twice it
@@ -490,7 +510,7 @@ const PerfMon = {
     const gpu = this.gpuAvg(rows && rows.gpu);
     const target = P.target(),
       late = rows ? rows.filter(x => x[0] > target * 1.5).length : 0;
-    const L = [`OpusMC 性能报告  ${new Date().toLocaleString()}`, `设备：${TouchDevice.name}，${navigator.hardwareConcurrency || '?'} 线程，内存 ${navigator.deviceMemory ? navigator.deviceMemory + ' GB+' : '未知'}，${this.gpuName(r.gl)}`, `浏览器：${navigator.userAgent}`, `运行方式：${location.protocol === 'file:' ? '直接打开文件（file://，没有后台线程）' : '本地服务器 ' + location.host}；区块线程 ${g.chunkWorker && g.chunkWorker.ready && !g.chunkWorker.failed ? '可用' : '不可用'}，地形生成 ${typeof GenPool !== 'undefined' && GenPool.inline ? '在页面内' : (g.genPool ? g.genPool.workers.length : 0) + ' 个线程'}`, `画面：${r.canvas.width}x${r.canvas.height}，缩放 ${Math.round(r.resScale * 100)}%，设备像素比 ${devicePixelRatio}`, `设置：画质 ${PRESET_NAMES[st.preset] || '自定义'}，渲染距离 ${st.renderDist}，光影 ${FX_NAMES[st.shaders || 0]}，图形 ${st.graphics === 'fast' ? '流畅' : '高品质'}，${P.vsync ? '垂直同步' : '无垂直同步'}，最大帧率 ${P.playLimit || '无限制'}${st.maxFps > 0 ? '' : st.maxFps === -1 ? '（跟随屏幕）' : P.auto60 ? '（自动）' : ''}${P.afk ? '，无操作限制中' : ''}`, `状态：${g.state}，维度 ${g.dim}，已加载区块 ${g.world ? g.world.chunks.size : 0}，区段 ${r.sections.size}，可见 ${(r.visSections || []).length}`, ``, `统计 ${ms ? (ms / 1000).toFixed(0) + ' 秒' : '最近 ' + (s ? s.frames : 0) + ' 帧'}：${s ? s.frames : 0} 帧，平均 ${s ? s.fps.toFixed(1) : '-'} fps`, s ? `帧时间 ms：平均 ${f1(s.avg)}，中位 ${f1(s.p50)}，P95 ${f1(s.p95)}，P99 ${f1(s.p99)}，最慢 ${f1(s.max)}；超过 1.5 倍目标 ${late} 帧` : '', s ? `主线程 ms/帧：总 ${f1(s.cpu)}，区块 ${f1(s.chunk)}，渲染 ${f1(s.render)}；显卡 ${gpu == null ? '无法测量' : f1(gpu)}` : '', `刷新间隔 ${f1(P.refresh)} ms，目标 ${f1(target)} ms，区块预算 ${f1(P.budget())} ms，回退 ${Math.round(P.backoff * 100)}%`, `区块任务耗时（主线程，ms/项）：${Object.entries(g.workCost || {}).map(([k, v]) => k + ' ' + v.toFixed(2)).join('，')}`];
+    const L = [`Voxel 性能报告  ${new Date().toLocaleString()}`, `设备：${TouchDevice.name}，${navigator.hardwareConcurrency || '?'} 线程，内存 ${navigator.deviceMemory ? navigator.deviceMemory + ' GB+' : '未知'}，${this.gpuName(r.gl)}`, `浏览器：${navigator.userAgent}`, `运行方式：${location.protocol === 'file:' ? '直接打开文件（file://，没有后台线程）' : '本地服务器 ' + location.host}；区块线程 ${g.chunkWorker && g.chunkWorker.ready && !g.chunkWorker.failed ? '可用' : '不可用'}，地形生成 ${typeof GenPool !== 'undefined' && GenPool.inline ? '在页面内' : (g.genPool ? g.genPool.workers.length : 0) + ' 个线程'}`, `画面：${r.canvas.width}x${r.canvas.height}，缩放 ${Math.round(r.resScale * 100)}%，设备像素比 ${devicePixelRatio}`, `设置：画质 ${PRESET_NAMES[st.preset] || '自定义'}，渲染距离 ${st.renderDist}，光影 ${FX_NAMES[st.shaders || 0]}，图形 ${st.graphics === 'fast' ? '流畅' : '高品质'}，${P.vsync ? '垂直同步' : '无垂直同步'}，最大帧率 ${P.playLimit || '无限制'}${st.maxFps > 0 ? '' : st.maxFps === -1 ? '（跟随屏幕）' : P.auto60 ? '（自动）' : ''}${P.afk ? '，无操作限制中' : ''}`, `状态：${g.state}，维度 ${g.dim}，已加载区块 ${g.world ? g.world.chunks.size : 0}，区段 ${r.sections.size}，可见 ${(r.visSections || []).length}`, ``, `统计 ${ms ? (ms / 1000).toFixed(0) + ' 秒' : '最近 ' + (s ? s.frames : 0) + ' 帧'}：${s ? s.frames : 0} 帧，平均 ${s ? s.fps.toFixed(1) : '-'} fps`, s ? `帧时间 ms：平均 ${f1(s.avg)}，中位 ${f1(s.p50)}，P95 ${f1(s.p95)}，P99 ${f1(s.p99)}，最慢 ${f1(s.max)}；超过 1.5 倍目标 ${late} 帧` : '', s ? `主线程 ms/帧：总 ${f1(s.cpu)}，区块 ${f1(s.chunk)}，渲染 ${f1(s.render)}；显卡 ${gpu == null ? '无法测量' : f1(gpu)}` : '', `刷新间隔 ${f1(P.refresh)} ms，目标 ${f1(target)} ms，区块预算 ${f1(P.budget())} ms，回退 ${Math.round(P.backoff * 100)}%`, `区块任务耗时（主线程，ms/项）：${Object.entries(g.workCost || {}).map(([k, v]) => k + ' ' + v.toFixed(2)).join('，')}`];
     const cw = g.chunkWorker && g.chunkWorker.stats;
     if (cw) L.push(`区块线程：忙 ${Math.round(cw.busy / cw.span * 100)}%，每秒 装饰 ${cw.nDecorate} / 完成 ${cw.nFinish} / 网格 ${cw.nMesh}，装饰 ${f1(cw.decorate / Math.max(1, cw.nDecorate))} ms/个，待装饰 ${cw.protos} 个（${f1(cw.protoMB)} MB）`);
     L.push(`地形生成线程 ${g.genPool ? g.genPool.workers.length : 0} 个`);
@@ -897,4 +917,146 @@ Game.prototype.longRun = function (min = 60) {
   g.longRunStop = finish;
   ui.message(`[调试]：长时间测试开始（${min} 分钟）`, '#FFFF55');
   return '开始';
+};
+
+// ---- F3 调试界面：原版 26.4 的 DebugScreenOverlay，中文标签 -------------------------------------------------------
+// 原版的 F3 是左右两列（见 26.4 的 DebugScreenOverlay / DebugEntryPosition 等）：
+//   左列：版本顶行、帧率与画质那行、XYZ、方块、区块（含区域文件）、朝向、光照、生物群系、天数 / 时间 / 天气、
+//         维度 / 种子、区块加载与渲染、实体 / 粒子、目标方块；
+//   右列：帧时间、主线程、区块预算、区块线程、联机、内存（黄色）、区块数据 / 显存、画面、屏幕、设备、声音。
+// 每行是原版那种深灰半透明底（0x90505050 ≈ rgba(80,80,80,0.55)）、#E0E0E0 文字（顶行白色），左列贴左、右列贴右。
+// 窗口太窄（GUI 宽 < 426）放不下两列时，右列接在左列下面（与旧版 F3 的处理一样）。
+// perf.js 在 ui.js 之后加载：ui.js 里旧的单列 UI.drawDebug 在这里被覆盖，旧的 PerfMon.lines 仅供本屏幕右列使用。
+const F3View = {
+  // 浏览器 · 系统（原版右列的 Java / CPU / Display / OpenGL 行，这里换成网页测量的设备信息）
+  browser() {
+    const ua = navigator.userAgent || '';
+    const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '浏览器';
+    const v = (ua.match(/(?:Edg|OPR|Firefox|Chrome|Version)\/(\d+)/) || [])[1];
+    const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+    return (b + (v ? ' ' + v : '')) + (os ? ' · ' + os : '');
+  },
+  // 原版 Facing 行：方向取最近的四个（Direction.fromYRot：floor(yaw / 90 + 0.5) & 3，0 = 南、1 = 西、2 = 北、3 = 东），
+  // 括号里是原版的 yaw（0 = 南 +Z）/ pitch（正 = 向下看）。
+  // 本作的 p.yaw：0 = 北（-Z），+90° = 西（-X）；p.pitch 正 = 向上看。这里换算成原版的数值与方向。
+  facing(p) {
+    const D = 180 / Math.PI,
+      yaw = ((180 - p.yaw * D) % 360 + 540) % 360 - 180,
+      pitch = -(p.pitch * D),
+      dirs = [['南', '朝正 Z 方向'], ['西', '朝负 X 方向'], ['北', '朝负 Z 方向'], ['东', '朝正 X 方向']],
+      d = dirs[Math.floor(yaw / 90 + 0.5) & 3];
+    return `朝向：${d[0]}（${d[1]}）(${yaw.toFixed(1)} / ${pitch.toFixed(1)})`;
+  },
+  // 左列各行
+  lines(g) {
+    const p = g.player,
+      w = g.world,
+      minY = w && typeof w.minY === 'number' ? w.minY : typeof MIN_Y === 'number' ? MIN_Y : 0,
+      ix = Math.floor(p.pos[0]),
+      iy = Math.floor(p.pos[1]), // 内部的 y（0 = 世界最低层）
+      iz = Math.floor(p.pos[2]),
+      wy = iy + minY, // 显示用的世界 y（主世界：-64..319）
+      bx = ix,
+      bz = iz,
+      L = [];
+    L.push({
+      text: `Minecraft 26.4（Voxel ${VOXEL_VERSION_LABEL}）`,
+      color: '#FFFFFF'
+    });
+    // the vanilla fps line: fps T: <limit> vsync <graphics> <clouds> - in Chinese
+    const P = g.pacer,
+      lim = P ? P.limit || (P.vsync ? P.hz : 0) : 0;
+    L.push(`帧率：${Math.round(g.fps || 0)} FPS  T：${lim || '无限制'}  ${P && !P.vsync ? '无垂直同步' : '垂直同步'}  画质：${g.settings.graphics === 'fast' ? '流畅' : '精细'}  云：${g.settings.clouds ? '精细' : '关闭'}`);
+    L.push(`XYZ：${p.pos[0].toFixed(3)} / ${(p.pos[1] + minY).toFixed(5)} / ${p.pos[2].toFixed(3)}`);
+    L.push(`方块：${bx} ${wy} ${bz}`);
+    // Chunk: chunkX sectionY chunkZ [localX localZ in r.regionX.regionZ.mca] (vanilla's ChunkPos.getRegionLocalX / getRegionX)
+    const cx = ix >> 4,
+      cz = iz >> 4;
+    L.push(`区块：${cx} ${wy >> 4} ${cz} [${cx & 31} ${cz & 31} in r.${cx >> 5}.${cz >> 5}.mca]`);
+    L.push(this.facing(p));
+    // Client Light: the light at the player's feet, as the old screen read it (sky in the high nibble, block in the low)
+    const l = w.getLight(ix, iy, iz),
+      sky = l >> 4,
+      blk = l & 15;
+    L.push(`客户端光照：${Math.max(sky, blk)}（天空 ${sky}，方块 ${blk}）`);
+    const ch = w.getChunk ? w.getChunk(cx, cz) : null,
+      bi = ch && ch.biome ? BIOMES[ch.biome[(bz & 15) << 4 | bx & 15]] : '';
+    L.push(`生物群系：${bi || '未知'}`);
+    // Day N, the clock and the weather (vanilla: Day N, the time in the top-left while playing, Weather)
+    const t = g.dayTime ? g.dayTime() : 0,
+      hh = String(Math.floor((t / 1000 + 6) % 24)).padStart(2, '0'),
+      mm = String(Math.floor(t % 1000 * 0.06)).padStart(2, '0'),
+      weather = g.dim !== 'overworld' ? '无' : g.thunder ? '雷暴' : g.weather > 0.02 ? '雨' : '晴';
+    L.push(`天数：第 ${Math.floor(g.worldTime / 24000) + 1} 天  时间：${hh}:${mm}  天气：${weather}`);
+    L.push(`维度：${typeof DIM_CN !== 'undefined' ? DIM_CN[g.dim] || g.dim : g.dim}  种子：${w.seedStr != null && w.seedStr !== '' ? w.seedStr : w.seed}`);
+    const st = g.renderer.stats;
+    L.push(`区块：已加载 ${w.chunks.size}  待生成 ${g.genQueueLen || 0}  区段 ${st ? st.sections : 0}  三角形 ${st ? st.tris : 0}`);
+    // entities, like the old F3 (mobs / dropped items counted apart) and the particles
+    let mobs = 0,
+      items = 0;
+    if (Array.isArray(g.entities)) for (const e of g.entities) {
+      if (typeof Mob !== 'undefined' && e instanceof Mob) mobs++;else if (typeof ItemEntity !== 'undefined' && e instanceof ItemEntity) items++;
+    }
+    L.push(`实体：${g.entities ? g.entities.length : 0}（生物 ${mobs} · 掉落物 ${items}）  粒子：${g.particles && g.particles.list ? g.particles.list.length : 0}`);
+    if (g.target && g.target.pos) {
+      const tp = g.target.pos,
+        b = BLOCKS[w.getBlock(tp[0], tp[1], tp[2])];
+      L.push(`目标方块：minecraft:${b ? b.key : '?'} (${tp[0]}, ${tp[1] + minY}, ${tp[2]})`);
+    }
+    return L;
+  }
+};
+
+// the F3 screen: replaces ui.js's old single-column drawDebug (perf.js loads after ui.js; UI is already defined)
+UI.prototype.drawDebug = function () {
+  const g = this.game,
+    c = this.ctx,
+    w = this.w,
+    h = this.h;
+  if (!g || !g.world || !g.player || !g.pacer) return;
+  PerfMon.gpuOn = true; // GPU timer queries only while the overlay is up (a report turns them on by itself)
+  const left = F3View.lines(g),
+    right = PerfMon.lines(g),
+    textOf = l => typeof l === 'string' ? l : l && l.text || '',
+    maxW = arr => arr.reduce((m, l) => Math.max(m, Font.width(textOf(l))), 0),
+    // cut a line to the column width with an ellipsis: a long block name / GPU name never pushes into the other column
+    cut = (s, mw) => {
+      if (Font.width(s) <= mw) return s;
+      while (s.length > 1 && Font.width(s + '…') > mw) s = s.slice(0, -1);
+      return s + '…';
+    },
+    // draw a column from y (each line: the grey strip behind it, then the text, no shadow - like vanilla)
+    col = (arr, x, align, mw, rows, y = 2) => {
+      let yy = y;
+      const n = Math.min(arr.length, rows);
+      for (let i = 0; i < n; i++) {
+        const l = arr[i],
+          s0 = textOf(l),
+          cl = typeof l === 'string' ? '#E0E0E0' : l.color || '#E0E0E0';
+        if (s0) {
+          const s = cut(s0, mw),
+            tw = Font.width(s),
+            x0 = align === 'right' ? x - tw : x;
+          c.fillStyle = 'rgba(80,80,80,0.55)';
+          c.fillRect(x0 - 1, yy - 1, tw + 2, 10);
+          Font.draw(c, s, x0, yy, cl, false);
+        }
+        yy += 10;
+      }
+      return yy;
+    },
+    rows = Math.max(1, Math.floor((h - 4) / 10));
+  if (w >= 426) {
+    // two columns to the edges (vanilla): the right column takes what its text needs (at most w - 236), the left
+    // the rest; the graph sits at the bottom-left under the left column
+    const rw = Math.min(maxW(right), Math.max(140, w - 236));
+    col(right, w - 2, 'right', rw, rows);
+    col(left, 2, 'left', w - rw - 6, rows);
+    PerfMon.drawGraph(c, 2, h - 2, Math.min(240, Math.floor(w / 2) - 4), 60, g);
+  } else {
+    // too narrow for two columns: the right column goes below the left one (the old screen did so below 560); the
+    // frame-time graph would cover the text, so it is left out here
+    const yy = col(left, 2, 'left', w - 4, rows);
+    col(right, 2, 'left', w - 4, Math.max(0, Math.floor((h - yy - 2) / 10)), yy);
+  }
 };

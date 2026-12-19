@@ -1,5 +1,5 @@
 @echo off
-rem OpusMC launcher: prepares the game package if needed, serves it, opens the browser.
+rem Voxel launcher: prepares the game package if needed, serves it, opens the browser.
 chcp 65001 >nul 2>nul
 setlocal
 cd /d "%~dp0"

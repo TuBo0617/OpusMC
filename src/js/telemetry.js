@@ -13,12 +13,13 @@
 // and commands used (by name), deaths, worlds loaded; on a server the round trip times, disconnects and how long
 // the room took to start.
 // Feedback (FeedbackScreen): a kind, a description, optionally a screenshot, with the same device and recent
-// performance data, to POST /api/feedback (the service limits it per IP).
+// performance data - saved in this browser (localStorage, key mcjs-feedback-v1), no server involved: the room
+// service is gone, so a report that only POSTed to /api/feedback could never arrive.
 // A page served from this machine (localhost) sends nothing unless ?rooms= points at a test service - testing
 // here must not mix into the real data.
 // ---------------------------------------------------------------------------
 const TELEMETRY_V = 1;
-const GAME_BUILD = '2026.11.13s';
+const GAME_BUILD = '26.4.1version1'; // 26.4.1version1 正式版（同步 Minecraft 26.4）
 const Telemetry = {
   g: null,
   sid: Math.random().toString(36).slice(2, 10),
@@ -889,51 +890,259 @@ const SensorProbe = {
 };
 
 // ---- feedback (Options -> 遥测数据 -> 反馈问题, the pause menu, the title screen) ----
+// 反馈不再发到已经停用的房间服务。提交后直接落在这台设备上：localStorage 的 `mcjs-feedback-v1`（编号、时间、
+// 文字、可选的截图、版本、设备和最近的性能/报错），可以在「反馈历史」里回看、复制全文、复制诊断信息、下载 .json
+// （含截图）。浏览器不允许本地存储时仍留在内存里（本次页面内可复制、下载）。不依赖任何服务器。
 const FEEDBACK_KINDS = [['bug', '错误（bug）'], ['lag', '卡顿 / 性能'], ['idea', '建议'], ['other', '其他']];
-// a feedback sent (FeedbackScreen, and the AI companion for the player - companion.js), with what the game is like now
-// -> null, or what went wrong
-async function postFeedback(g, kind, text, shot) {
-  if (!Telemetry.base()) return '没有设置联机服务器，无法发送';
-  // the recent performance: the points not yet sent and the minute going on
-  if (Telemetry.frames > 120) Telemetry.point();
-  const ctx = {
-    build: GAME_BUILD,
-    id: Telemetry.install(),
-    dev: Telemetry.device(),
-    perf: Telemetry.points.slice(-5),
-    stalls: Telemetry.stalls.slice(-10),
-    errors: [...Telemetry.errors].slice(-10).map(([k, e]) => ({
-      k,
-      ...e
-    })),
-    mode: g.net ? 'room' : g.state === 'play' ? 'single' : g.state,
-    room: g.net && g.net.room ? g.net.room.code : null,
-    dim: g.dim,
-    settings: {
-      rd: g.settings.renderDist,
-      preset: g.settings.preset,
-      shaders: g.settings.shaders,
-      dyn: g.settings.dynRes
+const Feedback = {
+  KEY: 'mcjs-feedback-v1',
+  MAX: 20, // 最多保留 20 条
+  BUDGET: 2400000, // 历史占用的字符数上限（截图是大头；localStorage 一般 5M 字符）
+  list: null,
+  stored: null, // 最近一次写入 localStorage 是否成功（false = 只留在内存里）
+  // 历史（新 → 旧）；localStorage 读不了就是空的。同一个数组也是本页的缓存
+  load() {
+    if (this.list) return this.list;
+    let a = [];
+    try {
+      a = JSON.parse(localStorage.getItem(this.KEY) || '[]');
+    } catch (e) {}
+    this.list = Array.isArray(a) ? a.filter(x => x && x.id && typeof x.text === 'string') : [];
+    return this.list;
+  },
+  count() {
+    return this.load().length;
+  },
+  // 写回 localStorage：先照原样写；满（配额）就从最旧的开始丢截图，再不行丢最旧的条目；还写不了就只留在内存里
+  persist() {
+    const a = this.list;
+    const put = () => {
+      try {
+        localStorage.setItem(this.KEY, JSON.stringify(a));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+    let droppedShots = 0,
+      dropped = 0;
+    if (put()) {
+      this.stored = true;
+      return { stored: true, droppedShots, dropped };
     }
-  };
-  try {
-    const res = await fetch(Telemetry.base() + '/api/feedback', {
-      method: 'POST',
-      body: JSON.stringify({
+    for (let i = a.length - 1; i >= 0; i--) {
+      if (!a[i].shot) continue;
+      a[i].shot = null;
+      a[i].shotDropped = true;
+      droppedShots++;
+      if (put()) {
+        this.stored = true;
+        return { stored: true, droppedShots, dropped };
+      }
+    }
+    while (a.length > 1) {
+      a.pop();
+      dropped++;
+      if (put()) {
+        this.stored = true;
+        return { stored: true, droppedShots, dropped };
+      }
+    }
+    this.stored = false;
+    return { stored: false, droppedShots, dropped };
+  },
+  // 编号：FB-年月日-时分秒-4 位十六进制随机数（同一秒里连点也不会重号）
+  newId(at) {
+    const p = n => String(n).padStart(2, '0'),
+      d = at || new Date();
+    let r = '';
+    try {
+      const b = new Uint8Array(2);
+      crypto.getRandomValues(b);
+      r = [...b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+    } catch (e) {
+      r = Math.floor(Math.random() * 65536).toString(16).padStart(4, '0').toUpperCase();
+    }
+    return `FB-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${r}`;
+  },
+  fmtTime(t) {
+    const d = new Date(t),
+      p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  },
+  shortTime(t) {
+    const d = new Date(t),
+      p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  },
+  // 随反馈一起保存的诊断信息：版本、设备、画面设置、当前状态、最近一分钟的帧率、最近的报错
+  context(g) {
+    let dev = {},
+      perf = [],
+      stalls = [],
+      errors = [];
+    try {
+      dev = Telemetry.device();
+    } catch (e) {}
+    try {
+      if (Telemetry.frames > 120) Telemetry.point();
+    } catch (e) {}
+    try {
+      perf = Telemetry.points.slice(-5);
+    } catch (e) {}
+    try {
+      stalls = Telemetry.stalls.slice(-10);
+    } catch (e) {}
+    try {
+      errors = [...Telemetry.errors].slice(-10).map(([k, e]) => ({
+        k,
+        ...e
+      }));
+    } catch (e) {}
+    const s = g.settings || {},
+      minY = g.world && typeof g.world.minY === 'number' ? g.world.minY : 0;
+    return {
+      build: GAME_BUILD,
+      version: typeof VOXEL_VERSION !== 'undefined' ? VOXEL_VERSION : '',
+      id: Telemetry.install ? Telemetry.install() : '',
+      dev,
+      deviceName: typeof TouchDevice !== 'undefined' ? TouchDevice.name : '',
+      perf,
+      stalls,
+      errors,
+      mode: g.net ? 'room' : g.state === 'play' ? 'single' : g.state,
+      room: g.net && g.net.room ? g.net.room.code : null,
+      dim: g.dim,
+      gm: g.mode,
+      state: g.state,
+      seed: g.world ? g.world.seedStr != null && g.world.seedStr !== '' ? g.world.seedStr : g.world.seed : null,
+      pos: g.player && g.player.pos ? g.player.pos.map((v, i) => Math.round((i === 1 ? v + minY : v) * 100) / 100) : null,
+      chunks: g.world ? g.world.chunks.size : 0,
+      entities: g.entities ? g.entities.length : 0,
+      graphics: s.graphics || '',
+      renderDist: s.renderDist,
+      preset: s.preset || '',
+      shaders: s.shaders || 0,
+      dyn: !!s.dynRes,
+      vsync: s.vsync !== false,
+      maxFps: s.maxFps || 0,
+      screen: g.ui ? g.ui.w + 'x' + g.ui.h : '',
+      lang: navigator.language || ''
+    };
+  },
+  // 新建一条反馈并保存（list[0] 最新）。返回 { entry, stored, droppedShots, dropped, error? }
+  add(g, kind, text, shot) {
+    try {
+      const list = this.load(),
+        at = new Date(),
+        k = FEEDBACK_KINDS.find(v => v[0] === kind) || FEEDBACK_KINDS[FEEDBACK_KINDS.length - 1];
+      let id = this.newId(at);
+      while (list.some(e => e.id === id)) id = this.newId(at);
+      const entry = {
         v: 1,
-        kind,
-        text,
-        shot,
-        ctx
-      })
-    });
-    const r = await res.json().catch(() => ({
-      error: '游戏正在更新中…请稍后'
-    }));
-    return !res.ok || r.error ? r.error || 'HTTP ' + res.status : null;
-  } catch (e) {
-    return '游戏正在更新中…请稍后';
+        id,
+        at: at.getTime(),
+        kind: k[0],
+        kindName: k[1],
+        text: String(text || '').slice(0, 1000),
+        shot: shot || null,
+        build: GAME_BUILD,
+        version: typeof VOXEL_VERSION !== 'undefined' ? VOXEL_VERSION : '',
+        ctx: this.context(g)
+      };
+      list.unshift(entry);
+      while (list.length > this.MAX) list.pop();
+      // 总量超预算：从最旧的条目开始丢截图（刚提交的这条最后才动），再不行丢最旧的条目
+      for (let i = list.length - 1; i > 0 && JSON.stringify(list).length > this.BUDGET; i--) {
+        if (list[i].shot) {
+          list[i].shot = null;
+          list[i].shotDropped = true;
+        }
+      }
+      while (list.length > 1 && JSON.stringify(list).length > this.BUDGET) list.pop();
+      const res = this.persist();
+      return { entry: list.find(e => e.id === id) || entry, ...res };
+    } catch (e) {
+      return { entry: null, stored: false, error: String(e && e.message || e) };
+    }
+  },
+  remove(id) {
+    const a = this.load(),
+      i = a.findIndex(e => e.id === id);
+    if (i < 0) return false;
+    a.splice(i, 1);
+    this.persist();
+    return true;
+  },
+  clear() {
+    this.list = [];
+    this.persist();
+  },
+  // 可读的诊断信息（「复制诊断信息」/ 反馈全文的末尾）
+  diag(entry) {
+    const c = entry.ctx || {},
+      d = c.dev || {},
+      L = [];
+    L.push(`Voxel ${entry.version || '?'}（构建 ${entry.build || '?'}）`);
+    L.push(`设备：${[c.deviceName, d.cores ? d.cores + ' 线程' : '', d.mem ? '内存 ' + d.mem + ' GB+' : '', d.gpu].filter(Boolean).join(' · ') || '未知'}`);
+    L.push(`浏览器：${[d.browser, d.bver, d.os, d.sw && d.sh ? d.sw + 'x' + d.sh + ' @' + (d.dpr || 1) + 'x' : '', d.hz ? d.hz + ' Hz' : ''].filter(Boolean).join(' · ') || '未知'}`);
+    if (c.graphics) L.push(`画面：${c.graphics} · 渲染距离 ${c.renderDist}${c.preset ? ' · 预设 ' + c.preset : ''} · 光影 ${c.shaders || 0}${c.vsync === false ? ' · 无垂直同步' : ' · 垂直同步'}${c.maxFps ? ' · 最高 ' + c.maxFps : ''}${c.screen ? ' · ' + c.screen : ''}`);
+    const state = [c.state, c.gm, typeof DIM_CN !== 'undefined' && c.dim ? DIM_CN[c.dim] || c.dim : c.dim, c.seed != null ? '种子 ' + c.seed : '', c.chunks != null ? '区块 ' + c.chunks : '', c.entities != null ? '实体 ' + c.entities : '', Array.isArray(c.pos) ? '坐标 ' + c.pos.join(', ') : ''].filter(v => v !== '' && v != null);
+    if (state.length) L.push(`状态：${state.join(' · ')}`);
+    const p = c.perf && c.perf.length ? c.perf[c.perf.length - 1] : null;
+    if (p) L.push(`最近一分钟：${p.fps} FPS · 帧时间 p50 ${p.p50} / p95 ${p.p95} / p99 ${p.p99} ms${p.gpu != null ? ' · 显卡 ' + p.gpu + ' ms' : ''}${p.mem != null ? ' · JS 堆 ' + p.mem + ' MB' : ''} · 实体 ${p.ents} · 区块 ${p.chunks}`);
+    if (c.stalls && c.stalls.length) L.push(`卡顿（>100 ms）：${c.stalls.length} 次`);
+    if (c.errors && c.errors.length) {
+      L.push(`最近报错（${c.errors.length} 种）：`);
+      for (const e of c.errors.slice(-6)) L.push(`  · ${e.k}${e.n > 1 ? ' ×' + e.n : ''}`);
+    } else L.push('最近报错：无');
+    return L;
+  },
+  // 可以整段复制给作者的反馈全文
+  text(entry) {
+    const L = [];
+    L.push(`【Voxel 反馈】${entry.id}`);
+    L.push(`时间：${this.fmtTime(entry.at)}`);
+    L.push(`类型：${entry.kindName || entry.kind}`);
+    L.push(`版本：${entry.version || '?'}（构建 ${entry.build || '?'}）`);
+    L.push(`截图：${entry.shot ? '有（在下载的 .json 文件里）' : '无'}`);
+    L.push('');
+    L.push('描述：');
+    L.push(entry.text || '');
+    L.push('');
+    L.push('—— 诊断信息 ——');
+    L.push(...this.diag(entry));
+    return L.join('\n');
+  },
+  // 下载 .json（所有字段 + 截图 data URL）；返回是否已触发下载
+  download(entry) {
+    try {
+      const blob = new Blob([JSON.stringify({
+        app: 'Voxel',
+        type: 'feedback',
+        ...entry
+      }, null, 2)], {
+        type: 'application/json'
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `voxel-feedback-${entry.id}.json`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
+};
+// 反馈的「发送」（FeedbackScreen 与 AI 伙伴 companion.js 都调用）：保存到本机历史。
+// 返回 null 表示已经存好（编号见 Feedback.list[0].id），否则返回错误文字。
+async function postFeedback(g, kind, text, shot) {
+  const r = Feedback.add(g, kind, text, shot);
+  return r.entry ? null : r.error || '保存失败';
 }
 class FeedbackScreen extends FormScreen {
   constructor(game, parent, shot) {
@@ -946,25 +1155,65 @@ class FeedbackScreen extends FormScreen {
     this.shot = shot || null;
     this.sending = false;
     this.done = false;
+    this.entry = null;
+    this.saved = null;
+  }
+  baseY() {
+    return Math.max(40, Math.floor(this.game.ui.h / 2) - 80);
   }
   layout() {
     const u = this.game.ui,
       cx = u.w / 2,
-      y = Math.max(40, Math.floor(u.h / 2) - 80);
+      y = this.baseY();
+    this._focusW = null;
+    this.fields = {};
+    if (this.done) {
+      // 已保存：编号、几个复制/下载按钮、完成
+      this.title = '反馈已保存';
+      this.widgets = [{
+        x: cx - 150,
+        y: y + 86,
+        w: 145,
+        h: 20,
+        label: '复制反馈内容',
+        tip: ['整段复制：描述 + 诊断信息', '可以粘贴发给作者'],
+        onClick: () => this.copyAll()
+      }, {
+        x: cx + 5,
+        y: y + 86,
+        w: 145,
+        h: 20,
+        label: () => this.entry && this.entry.shot ? '下载 .json（含截图）' : '下载 .json 文件',
+        tip: ['包含全部字段和截图（data URL），可离线保存'],
+        onClick: () => this.download()
+      }, {
+        x: cx - 150,
+        y: y + 110,
+        w: 145,
+        h: 20,
+        label: '复制诊断信息',
+        onClick: () => this.copyDiag()
+      }, {
+        x: cx + 5,
+        y: y + 110,
+        w: 145,
+        h: 20,
+        label: () => `反馈历史（${Feedback.count()}）`,
+        onClick: () => this.game.ui.open(new FeedbackHistoryScreen(this.game, this))
+      }, {
+        x: cx - 100,
+        y: y + 134,
+        w: 200,
+        h: 20,
+        label: '完成',
+        gold: true,
+        onClick: () => this.back()
+      }];
+      return;
+    }
+    this.title = '反馈问题';
     this.addField('text', cx - 150, y + 36, 300, '描述（最多 500 字）', 500);
-    this.widgets = this.done ? [{
-      text: this.note,
-      x: cx,
-      y: y + 60,
-      color: this.noteColor
-    }, {
-      x: cx - 100,
-      y: y + 90,
-      w: 200,
-      h: 20,
-      label: '完成',
-      onClick: () => this.back()
-    }] : [{
+    this.widgets = [{
       x: cx - 150,
       y: y,
       w: 300,
@@ -989,8 +1238,9 @@ class FeedbackScreen extends FormScreen {
       y: y + 126,
       w: 145,
       h: 20,
-      label: () => this.sending ? '发送中…' : '发送',
+      label: '提交并保存',
       enabled: !this.sending,
+      tip: ['保存在本机反馈历史里（不上传）', '之后可以复制或下载发给作者'],
       onClick: () => this.submit()
     }, {
       x: cx + 5,
@@ -999,16 +1249,41 @@ class FeedbackScreen extends FormScreen {
       h: 20,
       label: '取消',
       onClick: () => this.back()
+    }, {
+      x: cx - 150,
+      y: y + 150,
+      w: 300,
+      h: 20,
+      label: () => `反馈历史（${Feedback.count()}）`,
+      tip: ['查看之前保存过的反馈，可复制、下载或删除'],
+      onClick: () => this.game.ui.open(new FeedbackHistoryScreen(this.game, this))
     }];
-    if (!this.done) this.focus('text');
+    this.focus('text');
   }
   drawExtra(ui) {
-    if (this.done) return;
-    this.drawFields(ui);
-    const y = Math.max(40, Math.floor(ui.h / 2) - 80);
-    Font.center(ui.ctx, '会一起发送：游戏版本、设备和显卡、最近几分钟的帧率、', ui.w / 2, y + 90, '#A0A0A0');
-    Font.center(ui.ctx, '单机还是房间、最近的报错', ui.w / 2, y + 100, '#A0A0A0');
-    Font.center(ui.ctx, '不会发送你的名字、聊天记录或存档', ui.w / 2, y + 110, '#A0A0A0');
+    const c = ui.ctx,
+      cx = ui.w / 2,
+      y = this.baseY();
+    if (this.done) {
+      const e = this.entry || {};
+      Font.center(c, '已保存到本机反馈历史', cx, y + 34, '#55FF55');
+      Font.center(c, `编号：${e.id || '?'}`, cx, y + 48, '#FFFFFF');
+      Font.center(c, `类型：${e.kindName || ''} · ${Feedback.shortTime(e.at || Date.now())}` + (e.shot ? ' · 带截图' : ''), cx, y + 60, '#A0A0A0');
+      Font.center(c, '把编号发给作者，或下载 .json 文件；在「反馈历史」里也能找到它。', cx, y + 72, '#A0A0A0');
+      if (this.note) Font.center(c, this.note, cx, y + 160, this.noteColor);
+      return;
+    }
+    // 文本框（FormScreen.drawFields 会把提示画在界底，和「反馈历史」按钮打架：这里自己画，提示放到按钮下面）
+    const f = this.fields.text;
+    if (f) {
+      Font.draw(c, f.label, f.x, f.y - 11, '#A0A0A0');
+      ui.nine(this.field === 'text' ? 'text_field_hl' : 'text_field', f.x, f.y, f.w, f.h, 1);
+      if (this.field !== 'text') Font.draw(c, String(this.text || ''), f.x + 4, f.y + 6, '#E0E0E0');
+    }
+    Font.center(c, '会一起存进反馈文件：游戏版本、设备和显卡、最近几分钟的帧率、', cx, y + 90, '#A0A0A0');
+    Font.center(c, '单机还是房间、最近的报错，以及可选的游戏画面截图。', cx, y + 100, '#A0A0A0');
+    Font.center(c, '只保存在这台设备上，不会上传；可在「反馈历史」里复制或下载。', cx, y + 110, '#A0A0A0');
+    if (this.note) Font.center(c, this.note, cx, y + 176, this.noteColor);
   }
   back() {
     this.game.ui.hideInput();
@@ -1017,31 +1292,280 @@ class FeedbackScreen extends FormScreen {
   onEsc() {
     this.back();
   }
-  async submit() {
+  submit() {
+    if (this.done) return;
     const g = this.game,
       text = String(this.text || '').trim();
     if (text.length < 2) {
-      this.note = '请先写几句描述';
+      this.note = '请先写几句描述（至少 2 个字）';
+      this.noteColor = '#FF5555';
+      this.focus('text');
+      return;
+    }
+    const res = Feedback.add(g, FEEDBACK_KINDS[this.kind][0], text, this.withShot ? this.shot : null);
+    if (!res.entry) {
+      this.note = '保存失败：' + (res.error || '未知错误');
       this.noteColor = '#FF5555';
       return;
     }
-    if (!Telemetry.base()) {
-      this.note = '没有设置联机服务器，无法发送';
-      this.noteColor = '#FF5555';
-      return;
-    }
-    this.sending = true;
-    this.note = '';
-    g.ui.hideInput();
-    const err = await postFeedback(g, FEEDBACK_KINDS[this.kind][0], text, this.withShot ? this.shot : null);
-    this.sending = false;
+    this.entry = res.entry;
+    this.saved = res;
     this.done = true;
-    this.note = err ? '发送失败：' + err : '已发送，谢谢你的反馈！';
-    this.noteColor = err ? '#FF5555' : '#55FF55';
-    if (!err) this.text = '';
+    this.field = null;
+    this.note = '';
+    this.noteColor = '#55FF55';
+    g.ui.hideInput();
+    this.layout();
+    if (res.stored === false) {
+      this.note = '浏览器不允许本地存储：这条反馈只在本次页面里，请尽快复制或下载';
+      this.noteColor = '#FFFF55';
+    } else if (res.droppedShots || res.dropped) {
+      this.note = '存储空间有限：较早的截图或记录被清掉了';
+      this.noteColor = '#FFFF55';
+    }
+  }
+  async copyAll() {
+    const ok = await copyText(Feedback.text(this.entry));
+    this.note = ok ? '已复制反馈全文（含诊断信息），可以粘贴发给作者' : '复制失败：请改用「下载 .json」';
+    this.noteColor = ok ? '#55FF55' : '#FF5555';
+  }
+  async copyDiag() {
+    const ok = await copyText(Feedback.diag(this.entry).join('\n'));
+    this.note = ok ? '诊断信息已复制' : '复制失败：请改用「下载 .json」';
+    this.noteColor = ok ? '#55FF55' : '#FF5555';
+  }
+  download() {
+    const e = this.entry;
+    const ok = e && Feedback.download(e);
+    this.note = ok ? `已开始下载 voxel-feedback-${e.id}.json` : '下载失败：请改用「复制反馈内容」';
+    this.noteColor = ok ? '#55FF55' : '#FF5555';
+  }
+}
+// 把反馈的正文折行到 width 内，最多 maxLines 行（超出用 … 收尾；全文在复制 / 下载里）
+function wrapFeedbackText(text, maxW, maxLines) {
+  const out = [];
+  let truncated = false;
+  for (const para of String(text || '').split('\n')) {
+    let line = '';
+    for (const ch of para) {
+      if (line && Font.width(line + ch) > maxW) {
+        out.push(line);
+        line = ch;
+        if (out.length >= maxLines) {
+          truncated = true;
+          break;
+        }
+      } else line += ch;
+    }
+    if (truncated) break;
+    if (out.length >= maxLines) {
+      truncated = true;
+      break;
+    }
+    out.push(line);
+  }
+  if (truncated) {
+    out.length = maxLines;
+    let last = out[maxLines - 1] || '';
+    while (last.length > 1 && Font.width(last + '…') > maxW) last = last.slice(0, -1);
+    out[maxLines - 1] = last + '…';
+  }
+  return out;
+}
+// ---- 反馈历史：一条一条翻看已保存的反馈，可复制全文 / 诊断、下载 .json、删除、清空 ----
+class FeedbackHistoryScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '反馈历史');
+    this.parent = parent;
+    this.titleY = 20;
+    this.pauses = game.state === 'play' && !game.net;
+    this.sel = 0;
+    this.armed = false; // 清空全部：要先点一次，再点「确认清空？」才真的清
+    this.note = '';
+    this.noteColor = '#A0A0A0';
+  }
+  entries() {
+    return Feedback.load();
+  }
+  clampSel() {
+    const n = this.entries().length;
+    this.sel = Math.max(0, Math.min(n - 1, this.sel));
+  }
+  layout() {
+    const u = this.game.ui,
+      cx = u.w / 2,
+      h = u.h,
+      n = this.entries().length;
+    this._focusW = null;
+    this.armed = false;
+    this.clampSel();
+    if (!n) {
+      this.widgets = [{
+        x: cx - 100,
+        y: h - 28,
+        w: 200,
+        h: 20,
+        label: '返回',
+        onClick: () => this.back()
+      }];
+      return;
+    }
+    const step = v => {
+      this.sel = Math.max(0, Math.min(n - 1, this.sel + v));
+      this.armed = false;
+      this.note = '';
+    };
+    this.widgets = [{
+      x: cx + 96,
+      y: 28,
+      w: 22,
+      h: 14,
+      label: '<',
+      enabled: this.sel > 0,
+      tip: ['上一条'],
+      onClick: () => {
+        step(-1);
+        this.layout();
+      }
+    }, {
+      x: cx + 120,
+      y: 28,
+      w: 22,
+      h: 14,
+      label: '>',
+      enabled: this.sel < n - 1,
+      tip: ['下一条'],
+      onClick: () => {
+        step(1);
+        this.layout();
+      }
+    }, {
+      x: cx - 150,
+      y: h - 52,
+      w: 96,
+      h: 20,
+      label: '复制这条',
+      onClick: () => this.copy(false)
+    }, {
+      x: cx - 50,
+      y: h - 52,
+      w: 96,
+      h: 20,
+      label: '下载 .json',
+      onClick: () => this.download()
+    }, {
+      x: cx + 50,
+      y: h - 52,
+      w: 96,
+      h: 20,
+      label: '复制诊断',
+      onClick: () => this.copy(true)
+    }, {
+      x: cx - 150,
+      y: h - 28,
+      w: 96,
+      h: 20,
+      label: () => this.armed ? '确认清空？' : '清空全部',
+      onClick: () => this.clearAll()
+    }, {
+      x: cx - 50,
+      y: h - 28,
+      w: 96,
+      h: 20,
+      label: '删除这条',
+      onClick: () => this.del()
+    }, {
+      x: cx + 50,
+      y: h - 28,
+      w: 96,
+      h: 20,
+      label: '返回',
+      onClick: () => this.back()
+    }];
+  }
+  drawExtra(ui) {
+    const c = ui.ctx,
+      w = ui.w,
+      h = ui.h,
+      cx = w / 2,
+      a = this.entries();
+    if (!a.length) {
+      Font.center(c, '还没有反馈记录', cx, 90, '#FFFFFF');
+      Font.center(c, '在「反馈问题」里写好描述并保存后，会出现在这里。', cx, 106, '#A0A0A0');
+      return;
+    }
+    this.clampSel();
+    const e = a[this.sel];
+    Font.draw(c, `第 ${this.sel + 1} / ${a.length} 条`, 10, 30, '#A0A0A0');
+    Font.draw(c, e.id, 10, 46, '#FFFFFF');
+    const meta = `${Feedback.shortTime(e.at)} · ${e.kindName || e.kind}${e.shot ? ' · 带截图' : e.shotDropped ? ' · 截图已清理' : ''}`;
+    Font.draw(c, meta, 10, 57, '#A0A0A0');
+    const top = 70,
+      bottom = h - 66;
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.fillRect(8, top - 2, w - 16, bottom - top + 2);
+    const maxLines = Math.max(1, Math.floor((bottom - top - 6) / 10));
+    wrapFeedbackText(e.text, w - 24, maxLines).forEach((s, i) => Font.draw(c, s, 12, top + 4 + i * 10, '#E0E0E0'));
+    if (this.note) Font.center(c, this.note, cx, h - 64, this.noteColor);
+  }
+  wheel(ui, dy) {
+    const n = this.entries().length;
+    if (n < 2) return;
+    const ns = Math.max(0, Math.min(n - 1, this.sel + (dy > 0 ? 1 : -1)));
+    if (ns !== this.sel) {
+      this.sel = ns;
+      this.armed = false;
+      this.note = '';
+      this.layout();
+    }
+  }
+  back() {
+    const g = this.game;
+    if (this.parent) g.ui.open(this.parent);else g.ui.open(null);
+  }
+  onEsc() {
+    this.back();
+  }
+  async copy(diagOnly) {
+    const e = this.entries()[this.sel];
+    if (!e) return;
+    const ok = await copyText(diagOnly ? Feedback.diag(e).join('\n') : Feedback.text(e));
+    this.note = ok ? diagOnly ? '诊断信息已复制' : '这条反馈已复制（含诊断信息）' : '复制失败：请改用「下载 .json」';
+    this.noteColor = ok ? '#55FF55' : '#FF5555';
+  }
+  download() {
+    const e = this.entries()[this.sel];
+    const ok = e && Feedback.download(e);
+    this.note = ok ? `已开始下载 voxel-feedback-${e.id}.json` : '下载失败：请改用「复制这条」';
+    this.noteColor = ok ? '#55FF55' : '#FF5555';
+  }
+  del() {
+    const a = this.entries();
+    if (!a.length) return;
+    const id = a[this.sel].id;
+    Feedback.remove(id);
+    this.note = `已删除 ${id}`;
+    this.noteColor = '#A0A0A0';
+    this.clampSel();
+    this.layout();
+  }
+  clearAll() {
+    const n = this.entries().length;
+    if (!n) return;
+    if (!this.armed) {
+      this.armed = true;
+      this.note = `再点一次「确认清空？」会删掉全部 ${n} 条反馈记录`;
+      this.noteColor = '#FF5555';
+      return;
+    }
+    Feedback.clear();
+    this.sel = 0;
+    this.note = '已清空全部反馈记录';
+    this.noteColor = '#A0A0A0';
     this.layout();
   }
 }
+
 // the game's picture right now, made smaller (a JPEG of at most 960 pixels across), for a feedback
 function feedbackShot(g) {
   try {
@@ -1108,8 +1632,9 @@ class TelemetryScreen extends MenuScreen {
     }];
   }
   drawExtra(ui) {
-    const lines = ['为了让游戏更流畅、少出错，游戏会把匿名的统计数据发到我们的服务器：', '', '• 设备：显卡型号、处理器线程数、内存档位、屏幕和刷新率、浏览器和系统', '• 性能：每分钟的帧率和卡顿、内存、实体和区块数量、画质设置', '• 出错：报错信息（只有出错的代码位置）', '• 使用：打开过哪些界面、用过哪些命令（只有名字）、联机延迟和掉线', '', '不收集：你的名字、聊天内容、存档、IP 地址（服务器只保存打乱后的编号）。', '数据只用来改进游戏和写研究报告，原始数据保存 180 天。'];
-    lines.forEach((t, i) => Font.draw(ui.ctx, t, Math.round(ui.w / 2 - 155), 34 + i * 11, t.startsWith('不收集') ? '#FFFF55' : '#E0E0E0'));
+    // 这个版本没有配置服务器（netconfig.js 的 rooms 为空）：统计数据不会上传；反馈保存在本机（见 Feedback）
+    const lines = ['当前版本没有配置联机服务器：下面的匿名统计数据不会上传。', '「反馈问题」改为保存在本机：可复制全文或下载 .json 发给作者。', '', '如果以后接入服务器，计划收集的匿名统计数据：', '• 设备：显卡型号、处理器线程数、内存档位、屏幕和刷新率、浏览器和系统', '• 性能：每分钟的帧率和卡顿、内存、实体和区块数量、画质设置', '• 出错：报错信息（只有出错的代码位置）', '• 使用：打开过哪些界面、用过哪些命令（只有名字）、联机延迟和掉线', '不收集：你的名字、聊天内容、存档、IP 地址（服务器只保存打乱后的编号）。', '数据只用来改进游戏和写研究报告，原始数据保存 180 天。'];
+    lines.forEach((t, i) => Font.draw(ui.ctx, t, Math.round(ui.w / 2 - 155), 34 + i * 11, t.startsWith('不收集') || t.startsWith('当前版本') ? '#FFFF55' : '#E0E0E0'));
   }
   onEsc() {
     this.game.ui.open(this.parent);

@@ -44,12 +44,12 @@ SEP = re.compile(r"\s*;?\s*(?:'use strict';)?\s*")
 
 # 两段固定的文件头：'use strict' 之后、第 0 段模组脚本之前的部分
 #   mods_data（无前缀）  'use strict';\n\n
-#   mods_code（有前缀）  'use strict';\n// 离线包补回…\nif (self.OpusMC) OpusMC._finish();\n\n
+#   mods_code（有前缀）  'use strict';\n// 离线包补回…\nif (self.Voxel) Voxel._finish();\n\n
 HEAD_DATA = "'use strict';\n\n"
 HEAD_CODE = (
     "'use strict';\n"
     "// 离线包补回：SDK 在模组 code 之前收尾（注册方块/物品编号与贴图）\n"
-    "if (self.OpusMC) OpusMC._finish();\n\n"
+    "if (self.Voxel) Voxel._finish();\n\n"
 )
 
 

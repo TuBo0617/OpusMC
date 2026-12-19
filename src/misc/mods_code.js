@@ -2,7 +2,7 @@
 // code.js：同上，按这个世界选中的模组加载。
 
 // 离线包补回：SDK 在模组 code 之前收尾（注册方块/物品编号与贴图）
-if (self.OpusMC) OpusMC._finish();
+if (self.Voxel) Voxel._finish();
 
 /* 各模组的脚本内容（mods/<id>/xxx.js）：来自拆分前的内联拼接，tools/mods_offline_repack.py 生成 */
 Object.assign(window.__MODFILES || (window.__MODFILES = {}), {

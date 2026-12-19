@@ -373,7 +373,9 @@ class Game {
     // the title background is a vanilla-terrain world: the panorama's seed and camera, so the panorama is on
     // screen at once and fades into the live world when it is built (panorama.js)
     // (extras.js TITLE_SCENES: one of the chosen scenes each time - its seed, place, time of day and weather)
-    const S = typeof TITLE_SCENES !== 'undefined' && this.settings.titleScenes !== false ? TITLE_SCENES[Math.random() * TITLE_SCENES.length | 0] : null;
+    // 26.4: 默认用官方 26.4 全景图（window.PANORAMA.official，panorama.js 里的官方转速/视角/加载界面）。
+    // 旧的实景世界场景（TITLE_SCENES）要 settings.titleScenes === true 才用。
+    const S = typeof TITLE_SCENES !== 'undefined' && this.settings.titleScenes === true ? TITLE_SCENES[Math.random() * TITLE_SCENES.length | 0] : null;
     const P = S ? null : window.PANORAMA;
     this.titleScene = S;
     this.setupWorld(S ? parseSeed(S.seed) : P ? P.seed : parseSeed(''), true);

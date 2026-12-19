@@ -973,13 +973,29 @@ const Capes = (() => {
         s = pv || (typeof Skins !== 'undefined' && Skins.look ? Skins.look() : null);
       id = s && s.cape;
       if (id && !unlocked(id)) id = null;
-    } else if (e.look) id = e.look.cape;
+    } else if (e.look) {
+      id = e.look.cape;
+      // 别人的账号披风（多人房间里）：还没取过图就先去账号取（Account.ensureCape 会把图登记到 made，下一帧能画）
+      if (id && !get(id) && /^w:(ls|ms):[0-9a-f]{32}:[0-9a-f]{8}$/.test(id) && typeof Account !== 'undefined' && Account.ensureCape) Account.ensureCape(id).catch(() => {});
+    }
     return id && get(id) ? norm(id) : null;
   }
   const info = id => LIST.find(c => c.id === norm(id));
   // (the event's capes: owned by the account - a super administrator owns them all, the room service says so)
   // 离线包：没有账号，披风（含活动限定款）全部直接可用
-  const unlocked = id => !!info(id);
+  // + 账号披风 / 本机披风（w:ls:<uuid32>:<hash8>、w:ms:...、w:local:persist）：account.js 读好图后 registerRemoteCape 登记进 made
+  const unlocked = id => !!info(id) || made.has(norm(id)) || /^w:(ls|ms):[0-9a-f]{32}:[0-9a-f]{8}$/.test(String(id || ''));
+  // 账号披风 / 本地披风的贴图（cv：64×32 的 canvas）登记进来：get/texKey/drawFlat 就会把它当成一件披风
+  function registerRemoteCape(id, cv, name) {
+    id = norm(id);
+    const c = {
+      frames: [cv],
+      remote: true,
+      name: name || '披风'
+    };
+    made.set(id, c);
+    return c;
+  }
   // the display setting (选项 → 皮肤与装饰, cosmetics.js): whose capes are drawn. The wardrobe's and the inventory's
   // previews always show this player's
   const shown = (g, e, opts) => typeof Cosmetics === 'undefined' || Cosmetics.shown(g, e, opts);
@@ -1040,6 +1056,7 @@ const Capes = (() => {
     of,
     info,
     unlocked,
+    registerRemoteCape,
     shown,
     initModel,
     initWings,

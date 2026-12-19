@@ -6,7 +6,7 @@
 干净 clone 跑不通。本脚本换了个等价做法：把 Release 里已经构建好的整页当作外壳，
 
   1. 取出整页（本地 payload_pkg/ 或 payload.bin，都没有就从 Release 下载）；
-  2. 把整页里残留的旧品牌名（TinyMC / YYMC / yymc）统一刷成 OpusMC，跳过 base64 段；
+  2. 把整页里残留的旧品牌名（TinyMC / YYMC / yymc）统一刷成 Voxel，跳过 base64 段；
   3. 按页面里 `/* ==== 名字 ==== */` 标记，用 src/ 下同名文件替换每一段（97 个 js + 7 个 misc）；
   4. 校验段数与被替换内容，gzip 后写回 payload.bin。
 
@@ -38,7 +38,7 @@ PKG_ZIP = os.path.join(ROOT, "payload_pkg.zip")
 CACHE = os.path.join(ROOT, "payload.original.bin")  # 可选：本地缓存的外壳页面
 
 RELEASE_URLS = [
-    "https://github.com/TuBo0617/OpusMC/releases/download/v1.0.0/payload_pkg.zip",
+    "https://github.com/TuBo0617/VoxelMC/releases/download/v1.0.0/payload_pkg.zip",
     "https://github.com/AuroraGamesStudio/TinyMC/releases/download/v1.0.0/payload_pkg.zip",
 ]
 EXPECT_MARKERS = 104
@@ -60,8 +60,8 @@ SOUND_MIRRORS = [
 ]
 CACHE_DIR = os.path.join(ROOT, ".cache")
 
-# 外壳里要清洗掉的旧品牌名（TinyMC 是上游品牌，YYMC 更早）
-NAME_RE = re.compile(r"[Tt][Ii][Nn][Yy][Mm][Cc]|YYMC|yymc")
+# 外壳里要清洗掉的旧品牌名（TinyMC 是上游品牌，YYMC 更早，OpusMC 是本作改名前的旧名）
+NAME_RE = re.compile(r"[Tt][Ii][Nn][Yy][Mm][Cc]|YYMC|yymc|OpusMC|opusmc|OPUSMC")
 B64_CHAR = re.compile(r"[A-Za-z0-9+/=]")
 
 
@@ -71,12 +71,12 @@ def log(msg):
 
 def brand_of(word):
     if word == "YYMC":
-        return "OpusMC"
-    if word in ("yymc", "tinymc"):
-        return "opusmc"
+        return "Voxel"
+    if word in ("yymc", "tinymc", "opusmc"):
+        return "voxel"
     if word.isupper():
-        return "OPUSMC"
-    return "OpusMC"
+        return "VOXEL"
+    return "Voxel"
 
 
 def _in_base64(text, start, end, min_len=120):
@@ -90,7 +90,7 @@ def _in_base64(text, start, end, min_len=120):
 
 
 def rebrand(text):
-    """旧品牌名 → OpusMC，跳过 base64 资源段（那里改字会毁贴图/音效）。"""
+    """旧品牌名 → Voxel，跳过 base64 资源段（那里改字会毁贴图/音效）。"""
     out, pos, done, skipped = [], 0, 0, 0
     for m in NAME_RE.finditer(text):
         if _in_base64(text, m.start(), m.end()):
@@ -140,7 +140,7 @@ def read_page(args):
             if args.proxy:
                 handlers.append(urllib.request.ProxyHandler({"http": args.proxy, "https": args.proxy}))
             opener = urllib.request.build_opener(*handlers)
-            req = urllib.request.Request(url, headers={"User-Agent": "OpusMC-build/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Voxel-build/1.0"})
             with opener.open(req, timeout=180) as resp:
                 data = resp.read()
             if zipfile.is_zipfile(__import__("io").BytesIO(data)):
@@ -167,7 +167,7 @@ def get_json(url, proxy=None, timeout=180):
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
     opener = urllib.request.build_opener(*handlers)
-    req = urllib.request.Request(url, headers={"User-Agent": "OpusMC-build/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Voxel-build/1.0"})
     with opener.open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -339,12 +339,12 @@ def patch_gen_worker_list(page):
     return page, n
 
 
-# 「OpusMC 用户模组」两段（数据段/代码段）把 __BUILTIN_MODS + localStorage 里
+# 「Voxel 用户模组」两段（数据段/代码段）把 __BUILTIN_MODS + localStorage 里
 # 玩家导入的模组一股脑全部 eval：沉浸盔甲（不在模组索引里）保持全装没问题，但
 # 幸运方块（索引里的可选模组）也得按选择来。在合并清单后加一道过滤：
 # 不在索引里的照常全装，在索引里的只有这个世界选中时才装。
 USERMOD_CONCAT = (
-    "  try { list = list.concat(JSON.parse(localStorage.getItem('OpusMC-usermods') || '[]') || []); } catch (e) {}"
+    "  try { list = list.concat(JSON.parse(localStorage.getItem('Voxel-usermods') || '[]') || []); } catch (e) {}"
 )
 USERMOD_FILTER = USERMOD_CONCAT + (
     "\n"
@@ -389,7 +389,7 @@ BOOT_HTML_NEW = (
     '<div id="boot"><div id="bootpanel"><div id="bootrow">'
     '<span id="bootphase">正在加载资源</span><span id="bootpct">0%</span></div>'
     '<div id="bootbar"><i></i></div><div id="boottext"></div></div>'
-    '<div id="bootnote">OpusMC · 网页版</div></div>'
+    '<div id="bootnote">Voxel · 网页版</div></div>'
 )
 BOOT_JS_VARS_OLD = (
     "var bar = document.querySelector('#bootbar i'), txt = document.getElementById('boottext'),"
@@ -489,7 +489,7 @@ def main():
     log("外壳来源：%s（%.1f MB）" % (src, len(page) / 1048576))
 
     page, n, skipped = rebrand(page)
-    log("外壳品牌统一为 OpusMC：%d 处（跳过 base64 段 %d 处）" % (n, skipped))
+    log("外壳品牌统一为 Voxel：%d 处（跳过 base64 段 %d 处）" % (n, skipped))
 
     if args.sounds == "cdn":
         page = thin_sounds(page, args)

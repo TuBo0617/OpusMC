@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// Turning a save (vanilla terrain, gen 2) into a vanilla 26.2 world for a room (CreateRoomScreen in net.js):
+// Turning a save (vanilla terrain, gen 2) into a vanilla 26.4 world for a room (CreateRoomScreen in net.js):
 //   - the saved chunks of the three dimensions -> region files: block states with their palettes, vanilla's 3D
 //     biomes from the generator, chests / furnaces / hoppers / signs / banners / pots as block entities. Light and
 //     heightmaps are left to the server (isLightOn 0); the chunks the save never kept it generates itself from the
@@ -12,7 +12,9 @@
 // all in one file (pack) that the room service unpacks into the room's world folder before its first start.
 // ---------------------------------------------------------------------------
 const RoomExport = (() => {
-  const DATA_VERSION = 4903; // 26.2
+  // 26.4 的 world_version（client-26.4.jar 的 version.json：world_version 5136，protocol_version 778，
+  // 资源包 104.0、数据包 129.0）。26.2 时这里是 4903。
+  const DATA_VERSION = 5136; // 26.4
   const MAX_BYTES = 100 << 20; // the same as everyone's cloud space
   const DIMS = [{
     dim: 'overworld',

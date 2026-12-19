@@ -1,8 +1,8 @@
-# OpusMC
+# Voxel
 
 网页上的 Minecraft 风格沙盒游戏：单页加载、完整音效、支持本地房间联机（房主设备提供世界，服务器只做信令）。
 
-- 在线试玩：<https://tubo0617.github.io/OpusMC/>（首次加载约 13 MB，音效按需从镜像下载）
+- 在线试玩：<https://tubo0617.github.io/VoxelMC/>（首次加载约 13 MB，音效按需从镜像下载）
 - B站 Toy 上传包：见仓库 Release 的 `payload_pkg.zip`
 
 这个版本去掉了上游的 B站 账号体系：**没有登录、没有关注/三连解锁**，皮肤、披风、模组、联机都直接用；
@@ -37,7 +37,7 @@ cd payload_pkg && python3 -m http.server 8000
 > 整页因此从 46.7 MB 降到 13.9 MB，构建也快了。想强制回到内联包体（离线可用）：加 `--sounds inline`。
 >
 > **下载过的东西会留在本机**：加载器把 `payload.bin` 存进 Cache Storage（按内容哈希分版本，刷新直接读本地，
-> 换新版本才重新下载）；音效也走同一个机制（`opusmc-sounds`，用到六成配额就停止缓存）。
+> 换新版本才重新下载）；音效也走同一个机制（`voxel-sounds`，用到六成配额就停止缓存）。
 >
 > **股东名单已删除**：`src/js/shareholders.js` 整个移除，构建器会把它那一段从外壳里丢掉
 > （`tools/rebuild_from_release.py` 的 `DROPPED`），页面里不再有这段脚本和入口按钮。
@@ -109,7 +109,7 @@ node server.js          # 默认监听 127.0.0.1:8780
 构建流程：
 
 1. `tools/rebuild_from_release.py` 以 Release 的整页为外壳，把 `src/js/*.js`、`src/misc/*.js`
-   按页面里的分段标记塞回去，统一品牌名为 OpusMC，再生成 `payload.bin`；
+   按页面里的分段标记塞回去，统一品牌名为 Voxel，再生成 `payload.bin`；
 2. 同时把音效内联块换成「事件表 + 镜像地址」，运行时按需下载（见上文），整页约 48 MB、`payload.bin` 约 13 MB；
 3. `pack_for_toy.py` 把 `index.html` 加载器与 `payload.bin` 打成一个 zip，并生成 `payload.src.js`
    （包体在 CDN 上的带哈希地址 + 同源兜底）；
@@ -152,5 +152,5 @@ payload.original.bin  构建用的页面外壳模板
 ## 说明
 
 - 游戏内的登录、关注、三连走 B站 Toy 官方 SDK；未在 Toy 容器里打开时会走本地模拟，用于测试。
-- 旧版存档与模组包兼容：模组包扩展名为 `.opusmc`，存储键为 `opusmc-usermods`，旧键里的模组会自动并入。
+- 旧版存档与模组包兼容：模组包扩展名为 `.voxel`，存储键为 `voxel-usermods`，旧键里的模组会自动并入。
 - 音效、贴图等美术资源版权归各自权利方所有，本项目仅作学习与交流使用。

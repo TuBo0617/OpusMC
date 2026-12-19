@@ -10,7 +10,7 @@ GitHub Pages 快几十倍。这里只放一个按内容哈希命名的 payload�
     python3 tools/publish_dist.py --dry-run       # 只打印将要推送的内容
 环境变量：
     GITHUB_TOKEN   在 CI 里用 token 拼 https 地址
-    OPUSMC_DIST_REPO / OPUSMC_DIST_BRANCH  覆盖默认仓库与分支
+    VOXEL_DIST_REPO / VOXEL_DIST_BRANCH  覆盖默认仓库与分支
 """
 import argparse
 import hashlib
@@ -22,8 +22,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAYLOAD = os.path.join(ROOT, "payload.bin")
-DIST_REPO = os.environ.get("OPUSMC_DIST_REPO", "TuBo0617/OpusMC")
-DIST_BRANCH = os.environ.get("OPUSMC_DIST_BRANCH", "dist")
+DIST_REPO = os.environ.get("VOXEL_DIST_REPO", "TuBo0617/VoxelMC")
+DIST_BRANCH = os.environ.get("VOXEL_DIST_BRANCH", "dist")
 DIST_SHA_FILE = ".dist-sha"
 
 
@@ -59,7 +59,7 @@ def main():
         else "https://github.com/%s.git" % DIST_REPO
     )
 
-    work = tempfile.mkdtemp(prefix="opusmc-dist-")
+    work = tempfile.mkdtemp(prefix="voxel-dist-")
     try:
         shutil.copyfile(PAYLOAD, os.path.join(work, name))
         with open(os.path.join(work, "version.txt"), "w", encoding="utf-8") as f:
@@ -67,8 +67,8 @@ def main():
         run(["git", "init", "-q", "-b", DIST_BRANCH], work)
         run(["git", "remote", "add", "origin", remote], work)
         run(["git", "add", "-A"], work)
-        run(["git", "-c", "user.name=OpusMC Bot",
-             "-c", "user.email=opusmc-bot@users.noreply.github.com",
+        run(["git", "-c", "user.name=Voxel Bot",
+             "-c", "user.email=voxel-bot@users.noreply.github.com",
              "commit", "-q", "-m", "dist: payload %s" % ver], work)
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         run(["git", "push", "-f", "origin", DIST_BRANCH], work, env=env)

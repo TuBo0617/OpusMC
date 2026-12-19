@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""OpusMC 启动器
+"""Voxel 启动器
 
 仓库里 index.html 只是加载器，游戏本体在 payload.bin（构建产物，不进 git）。
-本脚本负责：确保游戏包就位（缺失时从 Release 下载）→ 把包内品牌统一成 OpusMC
+本脚本负责：确保游戏包就位（缺失时从 Release 下载）→ 把包内品牌统一成 Voxel
 → 起一个禁用缓存的本地静态服务器 → 打开浏览器。
 
 用法：
@@ -33,11 +33,11 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PKG_DIR = os.path.join(ROOT, "payload_pkg")
 PKG_ZIP = os.path.join(ROOT, "payload_pkg.zip")
-MARKER = os.path.join(PKG_DIR, ".opusmc_rebranded")
+MARKER = os.path.join(PKG_DIR, ".voxel_rebranded")
 LOCAL_PAYLOAD = os.path.join(ROOT, "payload.bin")
 
 RELEASE_URLS = [
-    "https://github.com/AuroraGamesStudio/OpusMC/releases/download/v1.0.0/payload_pkg.zip",
+    "https://github.com/AuroraGamesStudio/Voxel/releases/download/v1.0.0/payload_pkg.zip",
     # 上游仓库（改名前的原始地址）：自己的仓库还没发 Release 时用它兜底
     "https://github.com/AuroraGamesStudio/TinyMC/releases/download/v1.0.0/payload_pkg.zip",
 ]
@@ -46,7 +46,7 @@ DEFAULT_PROXY = "http://127.0.0.1:7890"
 
 DEFAULT_PORT = 8765
 PORT_RANGE = 50
-REBRAND_TAG = "opusmc-brand-v1"
+REBRAND_TAG = "voxel-brand-v1"
 
 NAME_RE = re.compile(r"[Tt][Ii][Nn][Yy][Mm][Cc]|YYMC|yymc")
 B64_CHAR = re.compile(r"[A-Za-z0-9+/=]")
@@ -82,14 +82,14 @@ def log(msg):
 
 def brand_of(word):
     if word == "YYMC":
-        return "OpusMC"
+        return "Voxel"
     if word == "yymc":
-        return "opusmc"
+        return "voxel"
     if word.isupper():
-        return "OPUSMC"
+        return "VOXEL"
     if word.islower():
-        return "opusmc"
-    return "OpusMC"
+        return "voxel"
+    return "Voxel"
 
 
 def _in_base64(text, start, end, min_len=120):
@@ -118,7 +118,7 @@ def rebrand(text):
 
 
 def rebrand_pkg():
-    """把下载包里的文字统一成 OpusMC（index.html 与 gzip 过的 payload.bin）。"""
+    """把下载包里的文字统一成 Voxel（index.html 与 gzip 过的 payload.bin）。"""
     total, skipped_all = 0, 0
 
     idx = os.path.join(PKG_DIR, "index.html")
@@ -166,7 +166,7 @@ def _download(url, proxy=None, timeout=60):
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
     opener = urllib.request.build_opener(*handlers)
-    opener.addheaders = [("User-Agent", "OpusMC-launcher/1.0")]
+    opener.addheaders = [("User-Agent", "Voxel-launcher/1.0")]
     with opener.open(url, timeout=timeout) as resp, open(PKG_ZIP, "wb") as out:
         total = int(resp.headers.get("Content-Length") or 0)
         got, last = 0, 0.0
@@ -293,7 +293,7 @@ def ensure_pkg(args):
         return PKG_DIR
 
     if not rebranded():
-        log("首次运行：把游戏包里的品牌统一为 OpusMC（约需 10-20 秒）")
+        log("首次运行：把游戏包里的品牌统一为 Voxel（约需 10-20 秒）")
         rebrand_pkg()
     prefer_local_payload()
     sync_skins()
@@ -377,7 +377,7 @@ def main():
     global SERVE_DIR
     init_console()
 
-    parser = argparse.ArgumentParser(description="启动 OpusMC 本地服务器")
+    parser = argparse.ArgumentParser(description="启动 Voxel 本地服务器")
     parser.add_argument("port_pos", nargs="?", type=int, default=None, help="端口号")
     parser.add_argument("--port", type=int, default=None, help="端口号，默认 %d" % DEFAULT_PORT)
     parser.add_argument("--host", default="0.0.0.0",
@@ -408,7 +408,7 @@ def main():
     url = "http://%s:%d/" % (shown, port)
 
     log("=" * 50)
-    log("  OpusMC 已启动")
+    log("  Voxel 已启动")
     log("  地址: %s" % url)
     if args.host in ("0.0.0.0", "", "::"):
         ip = lan_ip()

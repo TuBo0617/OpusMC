@@ -518,7 +518,7 @@ const Sound = {
 // files up front held ~230 MB of PCM.
 const SOUND_CACHE_BYTES = 32 << 20;
 // 音效缓存：Cache Storage 里的一个独立开，名字带了用途
-const AUDIO_CACHE = 'opusmc-sounds';
+const AUDIO_CACHE = 'voxel-sounds';
 const AUDIO_CACHE_MAX = 96 * 1048576; // 最多缓存这么多音效（超出就只走网络）
 
 Object.assign(Sound, {

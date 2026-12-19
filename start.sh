@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OpusMC 启动脚本（Git Bash / macOS / Linux）
+# Voxel 启动脚本（Git Bash / macOS / Linux）
 # 用法: ./start.sh [端口] [--no-browser] [--proxy http://127.0.0.1:7890]
 set -u
 cd "$(dirname "$0")" || exit 1

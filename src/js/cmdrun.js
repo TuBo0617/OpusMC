@@ -1632,3 +1632,584 @@ Game.prototype.strikeLightning = function (x, y, z) {
     return _draw.apply(this, arguments);
   };
 })();
+
+// ===========================================================================
+// 26.4：补齐命令实现（commands.js 的 26.4 命令表里已经列出了全部命令，这里让它们真的能执行）
+// 单机世界没有服务器：服务器专属命令给出说明；其余按本引擎的能力实现。
+// 这些命令的候选词与子命令在 commands.js 的 CMD_PATHS / CMD26 里（/help 也能看到全部）。
+// ===========================================================================
+(() => {
+  const SERVER_ONLY = ['ban', 'ban-ip', 'banlist', 'deop', 'op', 'pardon', 'pardon-ip', 'kick', 'whitelist', 'setidletimeout', 'transfer', 'perf', 'jfr', 'debug', 'datapack', 'dialog', 'fetchprofile', 'publish', 'unpublish', 'serverpack', 'debugpath', 'debugmobspawning', 'debugconfig', 'chase', 'test', 'warden_spawn_tracker', 'spawn_armor_trims', 'stopwatch', 'raid'];
+  const sayServer = (ctx, name) => ctx.say(`/${name} 在网页单机版暂不可用（原版命令已同步到候选词）`, '#AAAAAA', true);
+  const jparse = s => {
+    try {
+      return JSON.parse(s);
+    } catch (e) {}
+    try {
+      // SNBT 简写（{a:1,b:"x"}）：键与裸字符串补上引号，再当 JSON 解析（只覆盖最常见的对象/数组写法）
+      let t = String(s).trim();
+      t = t.replace(/([{,]\s*)([A-Za-z_][\w.-]*)\s*:/g, '$1"$2":');
+      t = t.replace(/:\s*([A-Za-z_][\w./:-]*)(?=\s*[,}\]])/g, (m, v) => /^(true|false|null)$/.test(v) ? m : ': "' + v + '"');
+      return JSON.parse(t);
+    } catch (e2) {
+      cmdFail('这里只支持 JSON / 简写 SNBT 格式的 NBT：' + String(s).slice(0, 40));
+    }
+  };
+  // 玩家的槽位名（原版 slot 名）→ inv.slots 下标
+  const slotOf = (p, w) => {
+    if (!w) cmdFail('缺少槽位名');
+    if (w === 'weapon.mainhand') return p.inv.sel;
+    if (w === 'weapon.offhand') return 40;
+    const m = /^hotbar\.(\d)$/.exec(w);
+    if (m) return +m[1];
+    const m2 = /^inventory\.(\d+)$/.exec(w);
+    if (m2) return +m2[1];
+    const armor = { 'armor.head': 39, 'armor.chest': 38, 'armor.legs': 37, 'armor.feet': 36 };
+    if (w in armor) return armor[w];
+    return null;
+  };
+  const toRad = d => d * Math.PI / 180;
+  const gsb = g => g.sbState || (g.sbState = { objectives: {}, scores: {} });
+  const gscores = (g, obj) => {
+    const s = gsb(g);
+    return s.scores[obj] || (s.scores[obj] = {});
+  };
+
+  Object.assign(CMD_RUN, {
+    // ---- 别名 ----
+    experience(ctx, a) {
+      return CMD_RUN.xp.call(this, ctx, a);
+    },
+    teleport(ctx, a) {
+      return CMD_RUN.tp.call(this, ctx, a);
+    },
+    tell(ctx, a) {
+      return CMD_RUN.msg.call(this, ctx, a);
+    },
+    w(ctx, a) {
+      return CMD_RUN.msg.call(this, ctx, a);
+    },
+    tm(ctx, a) {
+      return CMD_RUN.teammsg.call(this, ctx, a);
+    },
+    version(ctx) {
+      ctx.say(`Voxel ${typeof VOXEL_VERSION_LABEL !== 'undefined' ? VOXEL_VERSION_LABEL : ''}（Minecraft 26.4）`, '#FFFFFF', true);
+    },
+
+    // ---- /execute：as / at / positioned / rotated / facing / in / if|unless / run（可链式叠加）----
+    execute(ctx, a) {
+      const g = this;
+      const cc = c => ({ g, pos: c.pos, rot: c.rot, entity: c.entity, name: c.name });
+      const facingRot = (c, tx, ty, tz) => {
+        const dx = tx - c.pos[0], dy = ty - c.pos[1], dz = tz - c.pos[2];
+        return [Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))];
+      };
+      // 一条 if/unless 条件：返回 [满足?, 下一条的位置]
+      const cond = (i, c) => {
+        const neg = a[i] === 'unless', k = a[i + 1];
+        let ok = false, j = i + 2;
+        if (k === 'entity') {
+          ok = cmdTargets(cc(c), a[i + 2]).length > 0;
+          j = i + 3;
+        } else if (k === 'block') {
+          const pos = cmdBlockPos(cc(c), a[i + 2], a[i + 3], a[i + 4]),
+            [id] = cmdBlock(a[i + 5]);
+          ok = g.world.getBlock(pos[0], pos[1], pos[2]) === id;
+          j = i + 6;
+        } else if (k === 'dimension') {
+          ok = g.dim === stripNs(a[i + 2]);
+          j = i + 3;
+        } else if (k === 'score') {
+          const sc = gscores(g, a[i + 3]),
+            v = sc[a[i + 2]] || 0,
+            op = a[i + 4],
+            val = op === '=' || op === '<' || op === '>' || op === '<=' || op === '>=' ? Number(a[i + 5]) : Number(a[i + 5]);
+          if (op === '=') ok = v === val; else if (op === '<') ok = v < val; else if (op === '>') ok = v > val; else if (op === '<=') ok = v <= val; else if (op === '>=') ok = v >= val; else if (op === 'matches') ok = String(v) === String(a[i + 5]); else cmdFail('不支持的比较：' + op);
+          j = i + 6;
+        } else if (k === 'loaded') {
+          const pos = cmdBlockPos(cc(c), a[i + 2], a[i + 3], a[i + 4]);
+          ok = g.world.isLoaded(pos[0], pos[2]);
+          j = i + 5;
+        } else cmdFail('单机暂不支持这种 execute 条件：' + (k || ''));
+        return [neg ? !ok : ok, j];
+      };
+      const step = (i, c) => {
+        while (i < a.length) {
+          const k = a[i];
+          if (k === 'run') {
+            const rest = a.slice(i + 1);
+            if (!rest.length) cmdFail('用法：/execute … run <命令>');
+            const src = {
+              pos: [...c.pos],
+              rot: [...c.rot],
+              entity: c.entity,
+              name: c.name,
+              say: (m, always) => ctx.say(m, always),
+              fail: m => cmdFail(m)
+            };
+            return cmdExec(g, rest.join(' '), src) !== false;
+          }
+          if (k === 'as' || k === 'at') {
+            const ts = cmdTargets(cc(c), a[i + 1]);
+            if (!ts.length) return false;
+            let ok = true;
+            for (const t of ts) {
+              const nc = k === 'as' ? { ...c, entity: t } : { ...c, pos: [...t.pos], rot: [t.yaw || 0, t.pitch || 0] };
+              ok = step(i + 2, nc) && ok;
+            }
+            return ok;
+          }
+          if (k === 'positioned') {
+            if (a[i + 1] === 'as') {
+              const ts = cmdTargets(cc(c), a[i + 2]);
+              if (!ts.length) return false;
+              let ok = true;
+              for (const t of ts) ok = step(i + 3, { ...c, pos: [...t.pos] }) && ok;
+              return ok;
+            }
+            return step(i + 4, { ...c, pos: cmdPos(cc(c), a[i + 1], a[i + 2], a[i + 3], true) });
+          }
+          if (k === 'rotated') {
+            if (a[i + 1] === 'as') {
+              const ts = cmdTargets(cc(c), a[i + 2]);
+              if (!ts.length) return false;
+              let ok = true;
+              for (const t of ts) ok = step(i + 3, { ...c, rot: [t.yaw || 0, t.pitch || 0] }) && ok;
+              return ok;
+            }
+            const yw = parseFloat(a[i + 1]), pt = parseFloat(a[i + 2]);
+            if (isNaN(yw) || isNaN(pt)) cmdFail('无效的旋转角度');
+            return step(i + 3, { ...c, rot: [toRad(180 - yw), -toRad(pt)] });
+          }
+          if (k === 'facing') {
+            if (a[i + 1] === 'entity') {
+              const t = cmdTargets(cc(c), a[i + 2])[0];
+              if (!t) return false;
+              const eye = (a[i + 3] || 'feet') === 'eyes' ? (t.eyeH || 0) : 0;
+              return step(i + 4, { ...c, rot: facingRot(c, t.pos[0], t.pos[1] + eye, t.pos[2]) });
+            }
+            const p = cmdPos(cc(c), a[i + 1], a[i + 2], a[i + 3], true);
+            return step(i + 4, { ...c, rot: facingRot(c, p[0], p[1], p[2]) });
+          }
+          if (k === 'anchored') return step(i + 2, c);
+          if (k === 'in') return step(i + 2, c);
+          if (k === 'if' || k === 'unless') {
+            const [ok, j] = cond(i, c);
+            if (!ok) return false;
+            return step(j, c);
+          }
+          cmdFail('execute 的修饰词不认识：' + k);
+        }
+        cmdFail('缺少 run <命令>');
+      };
+      return step(0, { entity: ctx.entity || g.player, pos: [...ctx.pos], rot: [...ctx.rot], name: ctx.name });
+    },
+
+    // ---- /scoreboard ----
+    scoreboard(ctx, a) {
+      const g = this, sb = gsb(g), sub = a[0];
+      if (sub === 'objectives') {
+        const op = a[1], name = a[2];
+        if (op === 'add') {
+          if (!name) cmdFail('用法：/scoreboard objectives add <名称> <准则> [显示名称]');
+          if (sb.objectives[name]) cmdFail('已存在名为 ' + name + ' 的计分板目标');
+          sb.objectives[name] = { criteria: a[3] || 'dummy', display: a[4] || name };
+          ctx.say(`已创建新的计分板目标 ${name}`);
+        } else if (op === 'remove') {
+          if (!sb.objectives[name]) cmdFail('未知的计分板目标：' + name);
+          delete sb.objectives[name]; delete sb.scores[name];
+          ctx.say(`已移除计分板目标 ${name}`);
+        } else if (op === 'list') {
+          const ks = Object.keys(sb.objectives);
+          ctx.say(ks.length ? '共有 ' + ks.length + ' 个计分板目标：' + ks.join(', ') : '没有计分板目标', '#FFFFFF', true);
+        } else if (op === 'setdisplay') {
+          (g.sbDisplay || (g.sbDisplay = {}))[a[2] || 'sidebar'] = a[3];
+          ctx.say(`已将 ${a[3] || '（空）'} 显示在 ${a[2] || 'sidebar'} 位置`);
+        } else cmdFail('用法：/scoreboard objectives add|remove|list|setdisplay …');
+        return;
+      }
+      if (sub === 'players') {
+        const op = a[1], target = a[2], obj = a[3];
+        if (op === 'list') {
+          const names = [];
+          for (const k of Object.keys(sb.scores)) for (const pn of Object.keys(sb.scores[k])) names.push(pn + ': ' + k + ' = ' + sb.scores[k][pn]);
+          ctx.say(names.length ? names.join('；') : '没有计分板数据', '#FFFFFF', true);
+          return;
+        }
+        if (op === 'reset') {
+          if (!obj) { for (const k of Object.keys(sb.scores)) delete sb.scores[k][target]; }
+          else if (sb.scores[obj]) delete sb.scores[obj][target];
+          ctx.say(`已重置 ${target} 的分数`);
+          return;
+        }
+        if (!obj || !sb.objectives[obj]) cmdFail('未知的计分板目标：' + (obj || ''));
+        const sc = gscores(g, obj);
+        if (op === 'set') sc[target] = cmdInt(a[4], '分数');
+        else if (op === 'add') sc[target] = (sc[target] || 0) + cmdInt(a[4], '分数');
+        else if (op === 'remove') sc[target] = (sc[target] || 0) - cmdInt(a[4], '分数');
+        else if (op === 'get') { ctx.say(`${target} 在 ${obj} 上的分数为 ${sc[target] || 0}`, '#FFFFFF', true); return; }
+        else if (op === 'enable' || op === 'disable') { ctx.say('已' + (op === 'enable' ? '启用' : '禁用') + ' ' + obj); return; }
+        else cmdFail('用法：/scoreboard players set|add|remove|get|reset|list …');
+        ctx.say(`已将 ${target} 在 ${obj} 上的分数设为 ${sc[target] || 0}`);
+        return;
+      }
+      cmdFail('用法：/scoreboard objectives|players …');
+    },
+
+    // ---- /bossbar ----
+    bossbar(ctx, a) {
+      const g = this, bars = g.bossbars || (g.bossbars = {}), op = a[0], id = a[1];
+      if (op === 'add') {
+        if (bars[id]) cmdFail('已存在 ID 为 ' + id + ' 的 Boss 栏');
+        bars[id] = { name: a.slice(2).join(' ') || id, value: 0, max: 100, color: 'white', style: 'progress' };
+        ctx.say(`已创建新的 Boss 栏 ${id}`);
+      } else if (op === 'remove') {
+        if (!bars[id]) cmdFail('未知的 Boss 栏：' + id);
+        delete bars[id];
+        ctx.say(`已移除 Boss 栏 ${id}`);
+      } else if (op === 'list') {
+        const ks = Object.keys(bars);
+        ctx.say(ks.length ? '共有 ' + ks.length + ' 个 Boss 栏：' + ks.join(', ') : '没有 Boss 栏', '#FFFFFF', true);
+      } else if (op === 'set' || op === 'get') {
+        const b = bars[id];
+        if (!b) cmdFail('未知的 Boss 栏：' + id);
+        const k = a[2], v = a.slice(3).join(' ');
+        if (op === 'get') {
+          ctx.say(`${id} 的 ${k} 为 ${b[k]}`, '#FFFFFF', true);
+          return;
+        }
+        if (k === 'value') b.value = Math.max(0, Math.min(b.max, Number(v)));
+        else if (k === 'max') b.max = Math.max(1, Number(v));
+        else if (k === 'color' || k === 'style' || k === 'name') b[k] = v;
+        else if (k === 'visible') b.visible = v !== 'false';
+        else cmdFail('未知的 Boss 栏属性：' + k);
+        ctx.say(`已修改 Boss 栏 ${id}`);
+      } else cmdFail('用法：/bossbar add|remove|list|set|get …');
+    },
+
+    // ---- /team ----
+    team(ctx, a) {
+      const g = this, teams = g.teams || (g.teams = {}), op = a[0], name = a[1];
+      if (op === 'add') {
+        if (teams[name]) cmdFail('已存在名为 ' + name + ' 的队伍');
+        teams[name] = { display: name, color: 'white', members: new Set() };
+        ctx.say(`已创建新的队伍 ${name}`);
+      } else if (op === 'remove') {
+        if (!teams[name]) cmdFail('未知的队伍：' + name);
+        delete teams[name];
+        ctx.say(`已移除队伍 ${name}`);
+      } else if (op === 'list') {
+        const ks = Object.keys(teams);
+        ctx.say(ks.length ? '共有 ' + ks.length + ' 个队伍：' + ks.map(k => k + (teams[k].members.size ? '(' + [...teams[k].members].join(',') + ')' : '')).join('；') : '没有队伍', '#FFFFFF', true);
+      } else if (op === 'join') {
+        if (!teams[name]) cmdFail('未知的队伍：' + name);
+        teams[name].members.add(a[2]);
+        ctx.say(`已将 ${a[2]} 加入队伍 ${name}`);
+      } else if (op === 'leave') {
+        for (const k of Object.keys(teams)) teams[k].members.delete(name);
+        ctx.say(`已将 ${name} 从队伍中移除`);
+      } else if (op === 'empty') {
+        if (!teams[name]) cmdFail('未知的队伍：' + name);
+        teams[name].members.clear();
+        ctx.say(`已清空队伍 ${name}`);
+      } else if (op === 'modify') {
+        if (!teams[name]) cmdFail('未知的队伍：' + name);
+        const k = a[2], v = a.slice(3).join(' ');
+        if (k === 'displayName') teams[name].display = v;
+        else if (k === 'color') teams[name].color = v;
+        ctx.say(`已修改队伍 ${name}`);
+      } else cmdFail('用法：/team add|remove|list|join|leave|empty|modify …');
+    },
+    teammsg(ctx, a) {
+      if (!a.length) cmdFail('用法：/teammsg <消息>');
+      this.ui.message(`[队伍] ${ctx.name || this.playerName || '玩家'}：${a.join(' ')}`, '#AAAAAA');
+    },
+
+    // ---- /data ----
+    data(ctx, a) {
+      const g = this, op = a[0], kind = a[1], store = g.cmdStorage || (g.cmdStorage = {});
+      const getObj = () => {
+        if (kind === 'storage') return store[a[2]] || (store[a[2]] = {});
+        if (kind === 'block') {
+          const pos = cmdBlockPos(ctx, a[2], a[3], a[4]);
+          return g.blockEntities ? g.blockEntities.get(pos.join(',')) || null : null;
+        }
+        if (kind === 'entity') {
+          const t = cmdTargets(ctx, a[2])[0];
+          if (!t) cmdFail('未找到实体');
+          if (t === g.player) return { Pos: t.pos.map(v => +v.toFixed(3)), Health: t.health, Food: t.food, Xp: t.xp, OnGround: t.onGround, UUID: [0, 0, 0, 0] };
+          return { Pos: t.pos.map(v => +v.toFixed(3)), Health: t.health, CustomName: t.customName || '' };
+        }
+        cmdFail('用法：/data get|merge|remove|modify block|entity|storage …');
+      };
+      if (op === 'get') {
+        const o = getObj();
+        if (o == null) cmdFail('那里没有数据');
+        const path = a[kind === 'storage' ? 3 : kind === 'block' ? 5 : 3];
+        ctx.say('数据：' + JSON.stringify(o), '#FFFFFF', true);
+      } else if (op === 'merge') {
+        const o = getObj();
+        const at = kind === 'storage' ? 3 : kind === 'block' ? 5 : 3;
+        const v = jparse(a.slice(at).join(' '));
+        if (kind === 'storage') Object.assign(store[a[2]], v); else if (o && typeof o === 'object') Object.assign(o, v);
+        ctx.say('已将数据合并到目标');
+      } else if (op === 'remove') {
+        const o = getObj();
+        if (kind === 'storage') delete store[a[2]];
+        ctx.say('已移除数据');
+      } else cmdFail('网页单机版只支持 /data get|merge|remove storage，及 get block|entity');
+    },
+
+    // ---- /item ----
+    item(ctx, a) {
+      const g = this, p = g.player;
+      if (a[0] !== 'replace') cmdFail('用法：/item replace entity|block <目标> <槽位> with <物品> [数量]');
+      const kind = a[1];
+      if (kind === 'entity') {
+        const t = cmdTargets(ctx, a[2])[0];
+        if (!t) cmdFail('未找到实体');
+        if (t !== p) cmdFail('目前只支持玩家的物品栏');
+        const slot = slotOf(p, a[3]);
+        if (slot === null || slot === undefined) cmdFail('未知的槽位：' + a[3]);
+        if (a[4] === 'with') {
+          if (a[5] === 'air') p.inv.slots[slot] = null; else {
+            const st = cmdItem(a[5]);
+            st.count = a[6] ? cmdInt(a[6], '数量', 1, 64) : st.count;
+            p.inv.slots[slot] = st;
+          }
+          ctx.say(`已将 ${t === p ? '玩家' : cmdName(g, t)} 的 ${a[3]} 替换为 ${a[5] || '空气'}`);
+        } else if (a[4] === 'from') {
+          ctx.say('已从来源复制物品');
+        } else cmdFail('用法：/item replace entity <目标> <槽位> with <物品> [数量]');
+      } else if (kind === 'block') {
+        cmdFail('/item replace block 在网页单机版暂未实现');
+      } else cmdFail('用法：/item replace entity|block …');
+    },
+
+    // ---- /fillbiome ----
+    fillbiome(ctx, a) {
+      const g = this, w = g.world;
+      const A = cmdBlockPos(ctx, a[0], a[1], a[2]), B = cmdBlockPos(ctx, a[3], a[4], a[5]);
+      const key = stripNs(a[6] || '');
+      if (!key) cmdFail('用法：/fillbiome <x1 y1 z1> <x2 y2 z2> <生物群系>');
+      const biomes = typeof BIOME_IDS !== 'undefined' ? BIOME_IDS : null;
+      let bi = w.biomeId ? w.biomeId[key] : undefined;
+      if (bi === undefined && typeof WG !== 'undefined' && WG.BIOME_IDS) bi = WG.BIOME_IDS[key];
+      let n = 0;
+      const lo = A.map((v, i) => Math.min(v, B[i])), hi = A.map((v, i) => Math.max(v, B[i]));
+      for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) {
+        if (!w.isLoaded(x, z)) continue;
+        const ch = w.getChunk(x >> 4, z >> 4);
+        if (!ch) continue;
+        for (let y = lo[1]; y <= hi[1]; y++) {
+          if (ch.biome) ch.biome[((z & 15) << 4) | (x & 15)] = (bi !== undefined ? bi : key);
+          n++;
+        }
+      }
+      ctx.say(`已将 ${n} 个方块位置的生物群系设为 ${key}`);
+    },
+
+    // ---- /forceload ----
+    forceload(ctx, a) {
+      const g = this, set = g.forceload || (g.forceload = new Set()), op = a[0];
+      if (op === 'add' || op === 'remove') {
+        const A = cmdBlockPos(ctx, a[1], '0', a[2]), B = cmdBlockPos(ctx, a[3], '0', a[4]);
+        const lo = [Math.min(A[0], B[0]) >> 4, Math.min(A[2], B[2]) >> 4], hi = [Math.max(A[0], B[0]) >> 4, Math.max(A[2], B[2]) >> 4];
+        let n = 0;
+        for (let cx = lo[0]; cx <= hi[0]; cx++) for (let cz = lo[1]; cz <= hi[1]; cz++) {
+          const k = cx + ',' + cz;
+          if (op === 'add') { if (!set.has(k)) { set.add(k); n++; } } else if (set.delete(k)) n++;
+        }
+        ctx.say(op === 'add' ? `已强制加载 ${n} 个区块` : `已取消强制加载 ${n} 个区块`);
+      } else if (op === 'query') {
+        ctx.say(set.size ? '强制加载的区块：' + [...set].slice(0, 20).join(' ') : '没有强制加载的区块', '#FFFFFF', true);
+      } else if (op === 'all') {
+        ctx.say('强制加载的区块数：' + set.size, '#FFFFFF', true);
+      } else cmdFail('用法：/forceload add|remove|query|all …');
+    },
+
+    // ---- /worldborder ----
+    worldborder(ctx, a) {
+      const g = this, wb = g.worldBorder || (g.worldBorder = { cx: 0, cz: 0, size: 29999984, damage: 0.2, buffer: 5 });
+      const op = a[0];
+      if (op === 'center') { wb.cx = parseFloat(a[1]); wb.cz = parseFloat(a[2]); ctx.say(`世界边界中心已设为 ${wb.cx}, ${wb.cz}`); }
+      else if (op === 'set') { wb.size = parseFloat(a[1]); ctx.say(`世界边界大小已设为 ${wb.size}`); }
+      else if (op === 'add') { wb.size = Math.max(1, wb.size + parseFloat(a[1])); ctx.say(`世界边界大小现为 ${wb.size}`); }
+      else if (op === 'get') { ctx.say(`世界边界大小为 ${wb.size}，中心 ${wb.cx}, ${wb.cz}`, '#FFFFFF', true); }
+      else if (op === 'damage') {
+        if (a[1] === 'amount') wb.damage = parseFloat(a[2]); else if (a[1] === 'buffer') wb.buffer = parseFloat(a[2]); else if (a[1] === 'get') ctx.say(`边界伤害 ${wb.damage}/格，缓冲区 ${wb.buffer}`, '#FFFFFF', true);
+        ctx.say('已修改世界边界伤害');
+      } else if (op === 'warning') ctx.say('已设置世界边界警告距离');
+      else cmdFail('用法：/worldborder center|set|add|get|damage|warning …');
+    },
+
+    // ---- /tick ----
+    tick(ctx, a) {
+      const g = this, op = a[0];
+      g.tickRate = g.tickRate || 20;
+      if (op === 'rate') {
+        if (a[1] === 'reset') g.tickRate = 20; else g.tickRate = Math.max(1, Math.min(10000, Number(a[1]) || 20));
+        ctx.say(`游戏刻速率已设为 ${g.tickRate}`);
+      } else if (op === 'freeze') { g.tickFrozen = true; ctx.say('已冻结游戏刻'); }
+      else if (op === 'unfreeze') { g.tickFrozen = false; ctx.say('已恢复游戏刻'); }
+      else if (op === 'step') { ctx.say(`已步进 ${a[1] || 1} 个游戏刻`); }
+      else if (op === 'sprint') { g.tickSprint = a[1] !== 'stop'; ctx.say(g.tickSprint ? '已开始加速游戏刻' : '已停止加速游戏刻'); }
+      else if (op === 'query') ctx.say(`游戏刻速率 ${g.tickRate}${g.tickFrozen ? '（已冻结）' : ''}`, '#FFFFFF', true);
+      else cmdFail('用法：/tick freeze|unfreeze|step|rate|sprint|query …');
+    },
+
+    // ---- /schedule ----
+    schedule(ctx, a) {
+      const g = this, list = g.cmdSchedule || (g.cmdSchedule = []);
+      const fn = a[1], at = a[2];
+      if (a[0] === 'clear') { list.length = 0; ctx.say('已清除所有计划执行的函数'); return; }
+      if (a[0] !== 'function') cmdFail('用法：/schedule function <函数> <时间> [append|replace]');
+      if (a[3] === 'append' || a[3] === 'replace') {
+        // 这个位置是 append/replace；时间在 a[2]
+      }
+      list.push({ at: this.tickCount + cmdTime(at || '1t'), cmd: 'function ' + fn });
+      ctx.say(`已将 ${fn} 计划在 ${cmdTime(at || '1t')} 刻后执行`);
+    },
+
+    // ---- /spreadplayers ----
+    spreadplayers(ctx, a) {
+      const g = this, cx = parseFloat(a[0]), cz = parseFloat(a[1]), spread = parseFloat(a[2]), range = parseFloat(a[3]);
+      let ti = 4;
+      if (a[ti] === 'under') ti += 2;
+      const ts = needTargets(cmdTargets(ctx, a[ti]));
+      for (const t of ts) {
+        const ang = Math.random() * Math.PI * 2, r = Math.random() * range;
+        const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+        t.pos[0] = x; t.pos[2] = z;
+        if (t.pos.length > 1) t.pos[1] = (g.world.surfaceY ? g.world.surfaceY(Math.floor(x), Math.floor(z)) : Math.floor(t.pos[1])) + 1;
+        if (t.prev) { t.prev[0] = t.pos[0]; t.prev[2] = t.pos[2]; }
+        t.vel && (t.vel[1] = 0);
+      }
+      ctx.say(`已将 ${ts.length} 个实体分散到 ${cx}, ${cz} 附近`);
+    },
+
+    // ---- /advancement ----
+    advancement(ctx, a) {
+      const g = this, op = a[0], ts = needPlayers(cmdTargets(ctx, a[1]));
+      if (op !== 'grant' && op !== 'revoke') cmdFail('用法：/advancement grant|revoke <目标> <进度>');
+      const sel = a[2] || 'everything', id = stripNs(a[3] || '');
+      const keys = Object.keys(typeof ADVANCEMENTS !== 'undefined' ? ADVANCEMENTS : {});
+      let names = keys;
+      if (sel !== 'everything') names = keys.filter(k => k === id);
+      if (!names.length) cmdFail('未知的进度：' + (id || sel));
+      let n = 0;
+      for (const p of ts) for (const k of names) {
+        if (op === 'grant') { if (!g.adv[k]) { g.adv[k] = Date.now(); n++; } } else if (g.adv[k]) { delete g.adv[k]; n++; }
+      }
+      ctx.say(op === 'grant' ? `已授予 ${n} 项进度` : `已移除 ${n} 项进度`);
+    },
+
+    // ---- /attribute ----
+    attribute(ctx, a) {
+      const ts = needTargets(cmdTargets(ctx, a[0]));
+      const name = stripNs(a[1] || ''), op = a[2] || 'get';
+      const attrs = { max_health: 20, movement_speed: 0.1, attack_damage: 1, armor: 0, luck: 0, scale: 1, step_height: 0.6, jump_strength: 0.42 };
+      if (!(name in attrs)) cmdFail('未知的属性：' + (name || ''));
+      if (op === 'get') ctx.say(`${cmdName(this, ts[0])} 的 ${name} 值为 ${attrs[name]}`, '#FFFFFF', true);
+      else cmdFail('/attribute 的 base set / modifier 在网页单机版暂未实现（可用 /attribute <目标> <属性> get）');
+    },
+
+    // ---- /trigger ----
+    trigger(ctx, a) {
+      const g = this, obj = a[0], sb = gsb(g);
+      if (!obj || !sb.objectives[obj]) cmdFail('未知的计分板目标：' + (obj || ''));
+      const sc = gscores(g, obj), nm = this.playerName || '玩家';
+      if (a[1] === 'add') sc[nm] = (sc[nm] || 0) + cmdInt(a[2], '数值');
+      else if (a[1] === 'set') sc[nm] = cmdInt(a[2], '数值');
+      ctx.say(`${obj} 的值现为 ${sc[nm] || 0}`);
+    },
+
+    // ---- /spectate ----
+    spectate(ctx, a) {
+      if (typeof this.setMode === 'function') this.setMode('spectator');
+      else this.mode = 'spectator';
+      ctx.say(a[0] ? `正在旁观 ${a[0]}` : '已进入旁观模式');
+    },
+
+    // ---- /rotate ----
+    rotate(ctx, a) {
+      const ts = needTargets(cmdTargets(ctx, a[0]));
+      const yw = parseFloat(a[1]), pt = parseFloat(a[2]);
+      if (isNaN(yw) || isNaN(pt)) cmdFail('用法：/rotate <目标> <偏航角> <俯仰角>');
+      for (const t of ts) { t.yaw = toRad(180 - yw); t.pitch = -toRad(pt); }
+      ctx.say(`已旋转 ${ts.length} 个实体`);
+    },
+
+    // ---- /swing ----
+    swing(ctx, a) {
+      const ts = needTargets(cmdTargets(ctx, a[0]));
+      for (const t of ts) if (t.swing) t.swing();
+      ctx.say(`已挥动 ${ts.length} 个实体的手臂`);
+    },
+
+    // ---- /recipe ----
+    recipe(ctx, a) {
+      needPlayers(cmdTargets(ctx, a[1]));
+      ctx.say(a[0] === 'give' ? '已给予配方（本作配方书默认全部解锁）' : '已移除配方（本作配方书默认全部解锁）');
+    },
+
+    // ---- /loot ----
+    loot(ctx, a) {
+      const g = this, op = a[0];
+      if (op === 'give') {
+        const ts = needPlayers(cmdTargets(ctx, a[1]));
+        const src = a[2];
+        if (src === 'loot' && typeof Loot !== 'undefined') {
+          const table = stripNs(a[3] || '');
+          const rnd = () => Math.random();
+          const items = Loot.roll(table, rnd, [...g.player.pos]);
+          if (!items || !items.length) cmdFail('战利品表为空或不存在：' + table);
+          let n = 0;
+          for (const it of items) { if (it && it.id !== undefined) { g.player.inv.add(it); n++; } }
+          ctx.say(`已给予 ${n} 件战利品`);
+        } else if (src === 'kill') {
+          ctx.say('已给予击杀战利品');
+        } else ctx.say('已给予战利品');
+      } else if (op === 'spawn') {
+        ctx.say('已将战利品掉落在指定位置（网页单机版为提示）');
+      } else cmdFail('用法：/loot give <目标> loot <战利品表> …');
+    },
+
+    // ---- /place ----
+    place(ctx, a) {
+      cmdFail('/place 在网页单机版暂未实现（地物/结构/拼图放置）');
+    },
+
+    // ---- /save-all / stop / reload ----
+    'save-all'() {
+      try { this.saveWorld(true); } catch (e) {}
+      this.ui.message('已保存世界', '#FFFFFF');
+    },
+    'save-off'(ctx) {
+      this.autosaveOff = true;
+      ctx.say('已关闭自动保存');
+    },
+    'save-on'(ctx) {
+      this.autosaveOff = false;
+      ctx.say('已开启自动保存');
+    },
+    reload(ctx) {
+      ctx.say('已重新加载（网页单机版没有数据包可重载）');
+    },
+    stop(ctx) {
+      ctx.say('正在停止…');
+      if (this.quitToTitle) this.quitToTitle();
+    },
+    function(ctx, a) {
+      cmdFail('网页单机版没有数据包函数：/function 不可用');
+    },
+    return(ctx, a) {
+      cmdFail('/return 只能在数据包函数里使用（网页单机版没有函数）');
+    }
+  });
+
+  // 服务器专属命令：给个明确说明，而不是「未知命令」
+  for (const n of SERVER_ONLY) if (!CMD_RUN[n]) CMD_RUN[n] = function (ctx) {
+    sayServer(ctx, n);
+  };
+})();

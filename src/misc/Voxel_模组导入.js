@@ -1,6 +1,6 @@
 (function () {
-  if (window.__OpusMC_IMPORT__) return;
-  window.__OpusMC_IMPORT__ = true;
+  if (window.__Voxel_IMPORT__) return;
+  window.__Voxel_IMPORT__ = true;
 
   function guessId(name) {
     var s = String(name || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
@@ -32,10 +32,10 @@
     return out;
   }
 
-  // 存储键：opusmc-usermods（全小写）。改名前（.OpusMC，以及更早的 .yymc）导入的模组包还在旧的键里，
+  // 存储键：voxel-usermods（全小写）。改名前（.Voxel，以及更早的 .yymc）导入的模组包还在旧的键里，
   // 存的时候并到新键下，旧的照常能用
-  var MOD_KEY = 'opusmc-usermods';
-  var OLD_KEYS = ['yymc-usermods', 'OpusMC-usermods', MOD_KEY];
+  var MOD_KEY = 'voxel-usermods';
+  var OLD_KEYS = ['yymc-usermods', 'Voxel-usermods', MOD_KEY];
   function legacyMods() {
     var all = [];
     for (var i = 0; i < OLD_KEYS.length; i++) {
@@ -58,10 +58,10 @@
     location.reload();
   }
 
-  window.__OpusMC_IMPORT = function () {
+  window.__Voxel_IMPORT = function () {
     var inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.opusmc,.zip,.js';
+    inp.accept = '.voxel,.zip,.js';
     inp.onchange = function () {
       var f = inp.files && inp.files[0];
       if (!f) return;
@@ -99,12 +99,12 @@
       try {
         var u = this.game.ui, cx = u.w / 2;
         var has = false;
-        for (var i = 0; i < this.widgets.length; i++) if (this.widgets[i].__OpusMC) has = true;
+        for (var i = 0; i < this.widgets.length; i++) if (this.widgets[i].__Voxel) has = true;
         if (!has) {
           this.widgets.push({
-            x: cx - 110, y: u.h - 46, w: 220, h: 20, glowBlue: true, __OpusMC: true,
-            label: '导入模组包（.opusmc / .js）',
-            onClick: function () { window.__OpusMC_IMPORT(); }
+            x: cx - 110, y: u.h - 46, w: 220, h: 20, glowBlue: true, __Voxel: true,
+            label: '导入模组包（.voxel / .js）',
+            onClick: function () { window.__Voxel_IMPORT(); }
           });
         }
       } catch (e) {}

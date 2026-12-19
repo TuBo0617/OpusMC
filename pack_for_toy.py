@@ -30,8 +30,8 @@ ZIP = os.path.join(BASE, "payload_pkg.zip")
 # 包体在 CDN（jsDelivr 直读 GitHub 仓库）上的位置。GitHub Pages 在国内实测只有几十 KB/s，
 # 同一个文件放到 jsDelivr 能到几 MB/s，所以加载器优先走 CDN，失败再退回同源 payload.bin。
 # dist 分支由 .github/workflows/pages.yml 每次构建后强制推送（只放一个带哈希的 payload）。
-DIST_REPO = os.environ.get("OPUSMC_DIST_REPO", "TuBo0617/OpusMC")
-DIST_BRANCH = os.environ.get("OPUSMC_DIST_BRANCH", "dist")
+DIST_REPO = os.environ.get("VOXEL_DIST_REPO", "TuBo0617/VoxelMC")
+DIST_BRANCH = os.environ.get("VOXEL_DIST_BRANCH", "dist")
 # 注意顺序：fastly 节点在国内明显更快，cdn 节点做兜底
 DIST_HOSTS = ["https://fastly.jsdelivr.net", "https://cdn.jsdelivr.net"]
 
@@ -101,9 +101,9 @@ def main():
     if problems:
         sys.exit("\n".join(problems))
     print(f"index.html {len(idx.encode())/1024:.1f} KB，payload.bin {len(raw)/1048576:.2f} MB，解压后整页 {len(page)/1048576:.1f} MB")
-    if "<title>OpusMC</title>" not in page:
+    if "<title>Voxel</title>" not in page:
         sys.exit("payload 里的页面标题不对")
-    if "opusmc-build" not in page:
+    if "voxel-build" not in page:
         print("提示: payload 里没有构建号（旧包），仍然打包")
 
     if os.path.isdir(OUT):

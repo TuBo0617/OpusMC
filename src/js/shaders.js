@@ -58,6 +58,208 @@ const FX_CFG = [null,
   clouds: 1
 }];
 
+// ---- 光影可调参数（视频设置 → 光影 → 配置） ------------------------------------------------
+// 每一档内置光影（FX_CFG[level]）都是一套可以继续调节的默认值：下面这些参数在用户改过之后覆盖它。
+// 同样用于「简易光影包」（voxel-shader.json）以及 Iris/OptiFine 兼容层（识别出的选项会映射到这些参数）。
+// kind: range 滑块（值就是 min..max 的数）/ choice 选项（values 里选一个）/ toggle 开关（0 / 1）
+const FX_PARAMS = [{
+  k: 'shadow',
+  name: '阴影分辨率',
+  kind: 'choice',
+  values: [0, 512, 1024, 2048],
+  fmt: v => v ? v + '×' + v : '关',
+  tip: '每个阴影级联贴图的边长。关掉后不再投射阴影；分辨率越高阴影边缘越细，也越吃显卡。'
+}, {
+  k: 'shadowDist',
+  name: '阴影距离',
+  kind: 'range',
+  min: 50,
+  max: 150,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '三级阴影级联覆盖的范围（100% 是这一档光影的默认值）；调低可以省下不少显卡开销。'
+}, {
+  k: 'taps',
+  name: '阴影采样',
+  kind: 'range',
+  min: 1,
+  max: 8,
+  step: 1,
+  def: 3,
+  unit: ' 次',
+  tip: '每个像素在阴影贴图里取样的次数（配合 TAA 平滑）；越多阴影边缘越软越干净。'
+}, {
+  k: 'shadowStrength',
+  name: '阴影强度',
+  kind: 'range',
+  min: 0,
+  max: 150,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '直射阳光投下的阴影有多深；0% 时只有环境光，没有明暗对比。'
+}, {
+  k: 'vl',
+  name: '体积光采样',
+  kind: 'range',
+  min: 0,
+  max: 16,
+  step: 2,
+  def: 10,
+  unit: ' 次',
+  tip: '穿过树叶、窗格的丁达尔光束取样数；0 关闭体积光（需要阴影开启）。'
+}, {
+  k: 'ssr',
+  name: '水面反射',
+  kind: 'toggle',
+  def: 1,
+  tip: '水面上映出岸边地形与天空（屏幕空间反射）。'
+}, {
+  k: 'antialias',
+  name: '抗锯齿',
+  kind: 'choice',
+  values: ['off', 'fxaa', 'taa'],
+  fmt: v => ({
+    off: '关',
+    fxaa: 'FXAA',
+    taa: 'TAA'
+  })[v] || v,
+  def: 'taa',
+  tip: '关：不抗锯齿；FXAA：便宜的后处理抗锯齿；TAA：时间抗锯齿，画面更稳更干净，快速移动时可能有一点拖影。'
+}, {
+  k: 'clouds',
+  name: '云',
+  kind: 'toggle',
+  def: 1,
+  tip: '光影自带的体积云。与视频设置的「云」同时生效：任意一个关掉都没有云。'
+}, {
+  k: 'bloom',
+  name: '泛光强度',
+  kind: 'range',
+  min: 0,
+  max: 200,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '太阳、高光与天空在画面里晕开的光晕强度。'
+}, {
+  k: 'saturation',
+  name: '饱和度',
+  kind: 'range',
+  min: 50,
+  max: 150,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '整体画面的色彩浓淡；100% 为内置调色（略高于原版饱和度）。'
+}, {
+  k: 'exposure',
+  name: '曝光',
+  kind: 'range',
+  min: 60,
+  max: 140,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '进入色调映射之前整体提亮或压暗画面。'
+}, {
+  k: 'vignette',
+  name: '镜头暗角',
+  kind: 'range',
+  min: 0,
+  max: 100,
+  step: 5,
+  def: 30,
+  unit: '%',
+  tip: '画面四周压暗的程度（光影后处理自带的暗角，和视频设置里的「晕影」是两回事）。'
+}, {
+  k: 'fog',
+  name: '雾浓度',
+  kind: 'range',
+  min: 0,
+  max: 200,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '远景大气雾与边界雾的浓度；0% 完全没有雾。'
+}, {
+  k: 'specular',
+  name: '高光强度',
+  kind: 'range',
+  min: 0,
+  max: 200,
+  step: 5,
+  def: 100,
+  unit: '%',
+  tip: '水面、金属、宝石等方块上阳光反射的亮度。'
+}];
+// 某一档内置光影的参数默认值：FX_CFG 里本来就有的项（阴影、采样、体积光、反射、抗锯齿、云）取它的值，其余取通用默认
+function fxDefaults(level) {
+  const b = FX_CFG[level] || FX_CFG[3],
+    o = {};
+  for (const p of FX_PARAMS) o[p.k] = p.def;
+  o.shadow = b.shadow;
+  o.taps = b.taps || 3;
+  o.vl = b.vl;
+  o.ssr = b.ssr ? 1 : 0;
+  o.antialias = b.taa ? 'taa' : 'fxaa';
+  o.clouds = b.clouds ? 1 : 0;
+  return o;
+}
+// 把用户存的（可能是旧版本、手改或来自光影包 JSON 的）参数整理成合法值
+function fxSanitize(level, ov) {
+  const d = fxDefaults(level),
+    out = {};
+  for (const p of FX_PARAMS) {
+    let v = ov && ov[p.k] !== undefined && ov[p.k] !== null ? ov[p.k] : d[p.k];
+    if (p.kind === 'toggle') v = v === true || v === 1 || v === '1' || v === 'on' || v === 'true' ? 1 : 0;else if (p.kind === 'choice') {
+      if (p.values.some(x => typeof x === 'number')) {
+        v = Number(v);
+        let best = p.values[0];
+        for (const x of p.values) if (Math.abs(x - v) < Math.abs(best - v)) best = x;
+        v = best;
+      } else if (!p.values.includes(v)) v = d[p.k];
+    } else {
+      v = Number(v);
+      if (!isFinite(v)) v = d[p.k];
+      v = Math.max(p.min, Math.min(p.max, Math.round(v / p.step) * p.step));
+    }
+    out[p.k] = v;
+  }
+  return out;
+}
+// 把用户参数合成这一帧实际使用的 cfg（FX_CFG[level] 的字段 + 新增的调色/后处理系数）
+function fxCfgFor(level, overrides) {
+  const base = FX_CFG[level] || FX_CFG[3],
+    p = fxSanitize(level, overrides),
+    k = p.shadowDist / 100;
+  return {
+    shadow: p.shadow,
+    casc: (base.casc || [16, 44, 110]).map(h => Math.round(h * k)),
+    taps: p.taps,
+    vl: p.vl,
+    ssr: p.ssr,
+    taa: p.antialias === 'taa' ? 1 : 0,
+    fxaa: p.antialias === 'fxaa' ? 1 : 0,
+    clouds: p.clouds,
+    bloom: p.bloom / 100,
+    shadowStrength: p.shadowStrength / 100,
+    saturation: p.saturation,
+    exposure: p.exposure / 100,
+    vignette: p.vignette / 100,
+    fog: p.fog / 100,
+    specular: p.specular / 100,
+    params: p
+  };
+}
+// 按设置里选中的光影包（settings.shaderPack）取它的参数；没选过（旧存档）就是这一档内置光影的默认值
+function fxSettingsCfg(level, game) {
+  const s = game && game.settings || {},
+    pid = s.shaderPack && s.shaderPack !== 'off' ? s.shaderPack : 'builtin:' + level;
+  return fxCfgFor(level, s.fxConfig && s.fxConfig[pid]);
+}
+
 // material ids per texture layer (red channel of the material texture)
 const MAT_LEAVES = 1,
   MAT_PLANT = 2,
@@ -690,6 +892,7 @@ uniform vec4 u_atmK;  // inverse night factor, sun visibility^2, noon, sun facto
 uniform vec3 u_nightUp; uniform vec3 u_dayDownFog;
 uniform vec4 u_misc;  // rainbow, underwater, aurora, bloom fog mult
 uniform sampler2D u_noise; uniform float u_time;
+uniform float u_fogMul; // 光影设置 → 雾浓度（1 = 默认）
 ${FX_SKY}
 float altF(float y){ float a = 1.0 - clamp(y - 63.1, 0.0, 60.0) / 60.0; return a * a; }
 vec3 rainbow(vec3 dir){
@@ -750,6 +953,7 @@ void main(){
       af = mix(af, 1.0, 0.8 * caf); af *= 1.0 - 0.5 * caf * (1.0 - rain);
       fog *= 0.2 + 0.8 * (1.0 - pow(1.0 - u_fogK.y, 4.0));
       fog *= (1.0 - cave) * af;
+      fog *= u_fogMul;
       if (fog > 0.0) {
         float VdotS = dot(dir, u_sunVec);
         float nfm = 2.5 - 0.625 * max(afr * afr * afr * afr, rain);
@@ -760,7 +964,7 @@ void main(){
       // border fog: into the sky at the edge of the render distance
       float bd = max(length(ray.xz), abs(ray.y)) / u_renderD;
       bd *= bd; bd *= bd; bd *= bd; bd *= bd;
-      bd = 1.0 - exp(-3.0 * bd);
+      bd = 1.0 - exp(-3.0 * bd * u_fogMul);
       if (bd > 0.0) c = mix(c, fxSky(dir, true, false), bd);
       if (u_misc.x > 0.0 && dist > 48.0) c += rainbow(dir) * u_misc.x * 0.12 * smoothstep(48.0, 128.0, dist);
     }
@@ -815,10 +1019,12 @@ const LOTTES_B = (LOTTES_HM * 0.25 - LOTTES_MI) / ((LOTTES_HM - LOTTES_MI) * 0.2
 const LOTTES_C = LOTTES_MI * (LOTTES_HM - LOTTES_HM * 0.25) / ((LOTTES_HM - LOTTES_MI) * 0.25);
 const GRADE_FS = POST_HEAD + `
 uniform sampler2D u_src; uniform sampler2D u_bloom; uniform float u_bloomK;
+uniform vec3 u_look; // 饱和度倍率（1.07 = 默认）、曝光、暗角强度（0.3 = 默认）
 vec3 lottes(vec3 x){ vec3 xa = pow(max(x, vec3(0.0)), vec3(${LOTTES_A.toFixed(4)})); return xa / (xa * ${LOTTES_B.toFixed(6)} + ${LOTTES_C.toFixed(6)}); }
 vec3 toSRGB(vec3 c){ return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, vec3(lessThan(c, vec3(0.0031308)))); }
 void main(){
   vec3 c = texture(u_src, v_uv).rgb;
+  c *= u_look.y;
   c = mix(c, texture(u_bloom, v_uv).rgb * 0.2, u_bloomK);
   float L0 = lum(c);
   vec3 t = toSRGB(clamp(lottes(c), 0.0, 1.0));
@@ -827,10 +1033,10 @@ void main(){
   t = mix(t, vec3(1.0), smoothstep(0.0, 16.0, L0));
   t = mix(t, vec3(lum(t)), dark * 0.25);
   t = clamp(t, 0.0, 1.0);
-  // a little more saturation
+  // a little more saturation (u_look.x = 1.07 at the default)
   float gv = (t.r + t.g + t.b) / 3.0;
-  t = t * 1.07 - gv * 0.07;
-  vec2 q = v_uv - 0.5; t *= 1.0 - dot(q, q) * 0.3;
+  t = t * u_look.x - gv * (u_look.x - 1.0);
+  vec2 q = v_uv - 0.5; t *= 1.0 - dot(q, q) * u_look.z;
   t = clamp(t, 0.0, 1.0);
   o = vec4(t, dot(t, vec3(0.299, 0.587, 0.114)));
 }`;
@@ -1169,7 +1375,7 @@ class ShaderPack {
       this.size = [W, H];
       this.histOK = false;
     }
-    const cfg = FX_CFG[this.level];
+    const cfg = fxSettingsCfg(this.level, this.game);
     if (cfg.shadow !== this.shadowSize) {
       if (this.shadowTex) {
         gl.deleteTexture(this.shadowTex);
@@ -1358,16 +1564,17 @@ class ShaderPack {
   // called after the camera is set: prepares lighting, renders the shadow map, binds the HDR target
   begin(env, game) {
     const r = this.r,
-      gl = r.gl,
-      cfg = FX_CFG[this.level];
-    this.ensure();
-    this.env = env;
-    this.cfg = cfg;
+      gl = r.gl;
     this.game = game;
+    this.env = env;
+    // 光影包的可调参数（settings.fxConfig）：没有改过就是这一档的 FX_CFG 默认值
+    const cfg = this.cfg = fxSettingsCfg(this.level, game);
+    this.ensure();
     this.frameN++;
     const sd = env.sunDir,
       hasSky = env.sky === 'overworld' && game.dim === 'overworld';
     const A = this.A = this.atmos(env, game);
+    if (cfg.specular !== 1) A.hl = V3.sc(A.hl, cfg.specular);
     // towards the light: the sun by day, the moon by night (switching at the horizon); a fixed sky light in the end
     const day = sd[1] >= 0;
     const L = game.dim === 'end' ? [0.3, 0.85, 0.42] : day ? sd : [-sd[0], -sd[1], -sd[2]];
@@ -1453,7 +1660,7 @@ class ShaderPack {
     gl.uniform3fv(P.u.u_ambCol, A.amb);
     gl.uniform3fv(P.u.u_hlCol, A.hl);
     gl.uniform3fv(P.u.u_blkCol, A.blk);
-    gl.uniform4f(P.u.u_tf, A.noon, A.sunVis2, A.rain, A.dim === 2 ? 1 : A.shadowTime);
+    gl.uniform4f(P.u.u_tf, A.noon, A.sunVis2, A.rain, A.dim === 2 ? 1 : A.shadowTime * (this.cfg && this.cfg.shadowStrength !== undefined ? this.cfg.shadowStrength : 1));
     gl.uniform4f(P.u.u_tf2, A.vsB, this.env.nightVision || 0, A.invNoon2, A.dim);
     gl.uniform1f(P.u.u_eyeWater, this.game && this.game.headInWater ? 1 : 0);
     gl.uniform1f(P.u.u_frame, this.taa ? this.frameN % 64 : 0);
@@ -1885,6 +2092,7 @@ class ShaderPack {
       gl.uniform3fv(P.u.u_sunDisc, A.sunDisc);
       gl.uniform1f(P.u.u_renderD, Math.max(32, this.renderD - 12));
       gl.uniform1f(P.u.u_yOff, r.yOff || 0);
+      gl.uniform1f(P.u.u_fogMul, cfg.fog);
       gl.uniform4f(P.u.u_fogK, A.rain, this.eyeSky, A.cave, A.vsB);
       gl.uniform4f(P.u.u_atmK, 1 - A.night, A.sunVis2, A.noon, A.sunFactor);
       gl.uniform3fv(P.u.u_nightUp, A.nightUp);
@@ -1922,7 +2130,10 @@ class ShaderPack {
       let bk = 0.12;
       if (fx.some(s => /blur|spider/.test(s))) bk = 0.35;
       if (fx.some(s => /creeper/.test(s))) bk = 0.02;
+      bk *= cfg.bloom;
       gl.uniform1f(P.u.u_bloomK, bk);
+      // 光影设置：饱和度和曝光、暗角
+      gl.uniform3f(P.u.u_look, 1.07 * cfg.saturation / 100, cfg.exposure, cfg.vignette);
     });
     let out = ldr;
     if (this.taa) {
@@ -1943,7 +2154,7 @@ class ShaderPack {
     this.prevVP.set(this.vpU);
     this.pass(this.pFinal, null, (bind, P) => {
       bind('u_src', out.tex);
-      gl.uniform1i(P.u.u_fxaa, this.taa ? 0 : 1);
+      gl.uniform1i(P.u.u_fxaa, this.taa ? 0 : cfg.fxaa ? 1 : 0);
       gl.uniform1f(P.u.u_sharp, this.taa ? 0.25 : 0.125);
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
