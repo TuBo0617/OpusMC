@@ -304,7 +304,7 @@ class TitleScreen extends MenuScreen {
     // (the fan-work line, 11-13: shortened when it would meet the left one on a narrow screen, else a row higher)
     const left = 'Voxel · 网页里的 Minecraft';
     Font.draw(c, left, 2, ui.h - 10, '#FFFFFF');
-    // 版本号：右下角（原版标题界面右下角是版本/版权行）。26.4.1version1 内测版 1（同步 Minecraft 26.4）
+    // 版本号：右下角（原版标题界面右下角是版本/版权行）。26.4.1version1 正式版（同步 Minecraft 26.4）
     const vr = typeof VOXEL_VERSION_LABEL !== 'undefined' ? VOXEL_VERSION_LABEL : '';
     if (vr) Font.draw(c, vr, ui.w - 2 - Font.width(vr), ui.h - 10, '#FFFFFF');
 
